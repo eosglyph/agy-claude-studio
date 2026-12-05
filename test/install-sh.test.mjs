@@ -8,8 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { buildZip } from '../scripts/build-common.mjs';
 import { buildPluginPackage } from '../scripts/build-package.mjs';
 
-function buildPluginZip({ outPath, version } = {}) {
-  return buildPluginPackage({ outFile: outPath, version });
+function buildPluginZip({ outputPath, outPath, version } = {}) {
+  return buildPluginPackage({ outFile: outputPath || outPath, version });
 }
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
