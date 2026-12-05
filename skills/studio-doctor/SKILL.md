@@ -35,7 +35,11 @@ description: >-
         - `NODE_USE_ENV_PROXY=1`（确保侧栏检查更新、词库更新与元素周期表同步正常联网）
         - `NO_PROXY=localhost,127.0.0.1,::1`（确保本地 CDP 端口与 `language_server` 回环通信保持直连）
      - 同步告知用户：从右侧 Claude Studio 面板触发重启时，插件已支持自动安全透传这 5 项白名单代理环境变量，重启后不会丢失代理。
-6. **验证并简明汇报**：给出「问题原因 + 已执行动作 + 当前状态」三行清晰结论。
+6. **控制室内置非 TUN 代理、本地动态壁纸与 PKZIP 热升级自检**：
+   - **非 TUN 独立代理自检**：检查 `proxyEnabled`、`proxyUrl`、`proxyForceHttp1`（`GODEBUG=http2client=0`）与 `proxyBypass` / `NO_PROXY` 是否强制包含 `localhost,127.0.0.1,::1,[::1]`（防止开启代理后侧栏白屏或 HTTP 500），并通过 `/api/proxy/status` 与 `/api/proxy/test` 排查 `coldStartMismatch`。
+   - **动态壁纸媒体流自检**：检查 `~/.gemini/antigravity/plugin_data/agy-claude-studio/wallpapers/` 扩展名与 64 字节 Magic Bytes 合规性、单文件 `<= 128MB` 限制，以及本地 `127.0.0.1:0` 随机 128-bit Token HTTP `206 Range` 流服务状态。
+   - **PKZIP 热升级排障**：优先使用 `scripts/cli.mjs` / `install.ps1` / `install.sh` 或侧栏内纯 Node PKZIP 热升级器（内置 CRC32 与 Zip-Slip 校验，自动清理旧版 `.exe` 安装器/注册表/LaunchAgent 残留，绝不读取 `daemon/*.json`）。
+7. **验证并简明汇报**：给出「问题原因 + 已执行动作 + 当前状态」三行清晰结论。
 
 ## 场景 B：自然语言快捷改配置
 

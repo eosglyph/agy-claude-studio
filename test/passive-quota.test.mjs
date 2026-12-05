@@ -875,3 +875,49 @@ test('manual refresh handles sync throw without lockup, preserves prior snapshot
     env.cleanup();
   }
 });
+
+test('static compliance scan: forbid ls-discovery, daemon/*.json scanning, and active quota polling across repo', () => {
+  const scanRoots = ['src', 'sidecars', 'plugin', 'scripts'];
+  const scanFiles = ['install.ps1', 'install.sh'];
+  const collected = [];
+
+  const walk = (dir) => {
+    if (!fs.existsSync(dir)) return;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === 'node_modules' || entry.name === '.git') continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (/\.(?:m?js|cjs|ts|ps1|sh|html|json)$/i.test(entry.name)) collected.push(full);
+    }
+  };
+
+  for (const r of scanRoots) walk(path.join(ROOT, r));
+  for (const f of scanFiles) {
+    const abs = path.join(ROOT, f);
+    if (fs.existsSync(abs)) collected.push(abs);
+  }
+
+  const forbidden = [
+    { name: 'ls-discovery', re: /\bls-discovery(?:\.m?js)?\b/i },
+    { name: 'antigravity/daemon scan', re: /antigravity[\\/]+daemon[\\/]*\*?\.json/i },
+    { name: 'active quota forceRefresh poll', re: /(?:quota|getUserStatus|RetrieveUserQuotaSummary)[^\n]*forceRefresh\s*:\s*true/i },
+  ];
+
+  const violations = [];
+  for (const file of collected) {
+    const rel = path.relative(ROOT, file).replace(/\\/g, '/');
+    const rawText = fs.readFileSync(file, 'utf8').replace(/<#[\s\S]*?#>/g, '');
+    const lines = rawText.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i];
+      if (/^\s*(?:\/\/|#|\/\*|\*)/.test(line)) continue; // skip comments
+      for (const rule of forbidden) {
+        if (rule.re.test(line)) {
+          violations.push(`${rel}:${i + 1} [${rule.name}]`);
+        }
+      }
+    }
+  }
+  assert.deepEqual(violations, [], `Found forbidden quota/daemon scanning code: ${violations.join(', ')}`);
+});
+

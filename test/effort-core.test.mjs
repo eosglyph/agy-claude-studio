@@ -156,7 +156,7 @@ test('normalizeEffortStyle and Codex effort math stay consistent with dsh-codex-
   assert.equal(effortCore.normalizeEffortStyle('OFF'), 'off');
   assert.equal(effortCore.normalizeEffortStyle('none'), 'off');
   assert.equal(effortCore.normalizeEffortStyle(false), 'off');
-  assert.equal(effortCore.normalizeEffortStyle('liangwufeng'), 'claude');
+  assert.equal(effortCore.normalizeEffortStyle('liangwufeng'), 'liangwufeng');
   assert.equal(effortCore.normalizeEffortStyle('performance'), 'claude');
   assert.equal(effortCore.normalizeEffortStyle('unknown'), 'claude');
 

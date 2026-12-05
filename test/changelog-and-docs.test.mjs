@@ -145,16 +145,12 @@ test('release.yml enforces strict version parity across tag, package/plugin mani
   assert.match(workflow, /process\.exit\(1\)/);
   assert.match(workflow, /plugin\.json/);
   assert.match(workflow, /src\/cdp\.js/);
-  assert.match(workflow, /installer\/common\/CdpClient\.cs/);
-  assert.match(workflow, /installer\/setup\/Program\.cs/);
-  assert.match(workflow, /FallbackVersion/);
+  assert.doesNotMatch(workflow, /installer\/common\/CdpClient\.cs/);
+  assert.doesNotMatch(workflow, /installer\/setup\/Program\.cs/);
   assert.doesNotMatch(workflow, /installer\/macos\/Common\/CdpClient\.swift/);
   const buildWorkflow = fs.readFileSync(path.join(ROOT_DIR, '.github', 'workflows', '_build-and-test.yml'), 'utf8');
-  assert.doesNotMatch(buildWorkflow, /build-macos|macos-latest|build-macos\.mjs/);
-  assert.match(buildWorkflow, /build_windows:/);
-  assert.match(buildWorkflow, /if:\s*\$\{\{\s*inputs\.build_windows\s*\}\}/);
-  assert.match(workflow, /build_windows:\s*\$\{\{\s*needs\.prepare\.outputs\.prerelease != 'true'\s*\}\}/);
-  assert.match(workflow, /if:\s*\$\{\{\s*needs\.prepare\.outputs\.prerelease != 'true'\s*\}\}/);
+  assert.doesNotMatch(buildWorkflow, /build-macos|macos-latest|build-macos\.mjs|windows-latest|build-installer\.mjs/);
+  assert.match(buildWorkflow, /build-package\.mjs/);
   assert.match(workflow, /sha256sum "\$PLUGIN_ZIP" > SHA256SUMS\.txt/);
 
   // Execute the embedded version gate script from release.yml against real repo files

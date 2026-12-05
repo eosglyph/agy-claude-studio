@@ -55,11 +55,13 @@
     return cfg.language === 'en' && cfg.palette === 'host' && cfg.homeLayout === 'off' &&
       cfg.stepTimelineStyle === 'off' && cfg.mascot === 'off' && cfg.logoInk === 'host' &&
       cfg.pinRightPane === 'off' && cfg.ringMode === 'off' && cfg.nativeContextRing !== 'hide' &&
-      cfg.effortSliderStyle === 'off' &&
+      cfg.effortSliderStyle === 'off' && (cfg.wpMode || 'off') === 'off' &&
       ['glassEffect', 'composerRestyle', 'workedForSummary', 'usageStatsEnabled', 'inlineStats',
         'turnBadges', 'hudTopBar', 'hudBottomBar', 'hudRimProgress', 'smoothCaret', 'sidebarRestyle',
-        'sidebarCompact', 'compactEnhance', 'periodicSelector', 'orchestratorSwitch',
-        'fileLinkContextMenu', 'toolbarPluginPin', 'geminiLoader', 'quotaAutoRetry'].every(key => cfg[key] === false) &&
+        'sidebarCompact', 'sidebarFoldEmpty', 'compactChatLayout', 'windowUnreadTitle', 'hideOnClose',
+        'compactEnhance', 'periodicSelector', 'orchestratorSwitch',
+        'fileLinkContextMenu', 'toolbarPluginPin', 'geminiLoader', 'quotaAutoRetry',
+        'rewindPanel', 'branchSession', 'messageEdit', 'stageCollapse', 'taskProgressCard'].every(key => cfg[key] === false) &&
       !(cfg.receivePrerelease === true && cfg.thoughtTranslate !== false);
   }
 
@@ -88,6 +90,9 @@
       data-ag-cs-smooth-caret data-ag-cs-stats-key data-ag-cs-step-body data-ag-cs-step-icon
       data-ag-cs-step-timeline data-ag-cs-style data-ag-cs-takeover data-ag-cs-thought-scroll
       data-ag-cs-top-key data-ag-cs-turn-key data-ag-cs-wf-row-summary data-ag-cs-wf-summary data-ag-cs-wf-text
+      data-ag-cs-effective-theme data-ag-cs-wp-mode data-ag-cs-compact-chat data-ag-cs-empty-folded
+      data-ag-cs-rel-time data-ag-cs-active-conv data-ag-cs-active-group data-ag-cs-stage-collapsed
+      data-ag-cs-user-toggled data-ag-cs-branch-btn data-ag-cs-edit-btn
     `.trim().split(/\s+/);
     const strip = el => {
       if (!el) return;
@@ -104,7 +109,8 @@
       strip(el);
       for (const prop of ['--ag-cs-rim-color', '--ag-cs-crab-lift', '--ag-cs-effort-cut',
         '--ag-cs-dock-w', '--ag-cs-dock-solo-pr', '--ag-cs-dock-inset-top', '--ag-cs-split-w',
-        '--ag-cs-dock-slot-left', '--ag-cs-dock-slot-top', '--ag-cs-dock-slot-width', '--ag-cs-dock-slot-height']) {
+        '--ag-cs-dock-slot-left', '--ag-cs-dock-slot-top', '--ag-cs-dock-slot-width', '--ag-cs-dock-slot-height',
+        '--ag-cs-wp-surface-alpha', '--ag-cs-wp-opacity', '--ag-cs-wp-blur', '--ag-cs-wp-dim']) {
         el.style?.removeProperty?.(prop);
       }
     };
@@ -126,7 +132,9 @@
       .ag-cs-quota-chat-card, #ag-cs-settings-sec, #ag-cs-theme-selector, #ag-cs-theme-dropdown,
       .ag-th-top-bar, .ag-th-bottom-bar, .ag-th-rim-progress, .ag-th-footer-chip, .ag-th-popover,
       .ag-th-turn-bar, .ag-th-reopen-pill, .ag-cs-home-panel, .ag-cs-page-translate-btn, .ag-cs-file-menu,
-      .ag-cs-file-toast, .ag-cs-script-chat-card, #ag-cs-periodic-dynamic, #ag-cs-periodic-dynamic-css
+      .ag-cs-file-toast, .ag-cs-script-chat-card, #ag-cs-periodic-dynamic, #ag-cs-periodic-dynamic-css,
+      style#ag-claude-studio-theme-vars, #ag-cs-wallpaper-layer, #ag-cs-file-ctx-menu, #ag-cs-rewind-panel,
+      #ag-cs-task-progress-card, #ag-cs-branch-toast, .ag-cs-inline-edit-box
     `);
     nodes.forEach(el => el.remove());
     const shadow = document.getElementById?.('ag-usage-monitor-capsule')?.shadowRoot;
@@ -19132,11 +19140,103 @@
     }
     refreshOpenEffortPopover();
     refreshOpenPeriodicSelector();
+    syncFeatureHost(cfg);
     runSync();
     scheduleSync();
   }
 
+  // Unified lightweight Feature Host for Phase 1-3 modular features.
+  let featureHostBound = false;
+  function getFeatureModules() {
+    return [
+      globalThis.__agCsThemeEngine,
+      globalThis.__agCsWallpaper,
+      globalThis.__agCsSidebarPolish,
+      globalThis.__agCsFileMenu,
+      globalThis.__agCsUnreadTitle,
+      globalThis.__agCsHideOnClose,
+      globalThis.__agCsRewind,
+      globalThis.__agCsBranchEdit,
+      globalThis.__agCsStageCollapse,
+      globalThis.__agCsTaskProgress,
+    ].filter(Boolean);
+  }
+  function onFeatureHostClick(ev) {
+    for (const mod of getFeatureModules()) {
+      try { if (typeof mod.onClick === 'function') mod.onClick(ev); } catch {}
+    }
+  }
+  function onFeatureHostKeyDown(ev) {
+    for (const mod of getFeatureModules()) {
+      try {
+        if (typeof mod.onKeyDown === 'function') mod.onKeyDown(ev);
+        if (ev.key === 'Escape' && typeof mod.onEscape === 'function') mod.onEscape(ev);
+      } catch {}
+    }
+  }
+  function mountNativeSettingsAppearanceGuide() {
+    if (
+      typeof document === 'undefined' ||
+      typeof document.getElementById !== 'function' ||
+      typeof document.querySelector !== 'function' ||
+      document.getElementById('ag-cs-settings-sec')
+    ) return;
+    const appearanceSec = document.querySelector('[data-testid="settings-appearance"], [data-settings-section="appearance"]');
+    if (!appearanceSec) return;
+    const card = document.createElement('div');
+    card.id = 'ag-cs-settings-sec';
+    card.style.cssText = 'margin-top:12px;padding:10px 12px;border-radius:10px;border:1px solid var(--ag-cs-border,rgba(128,128,128,0.25));display:flex;align-items:center;justify-content:space-between;gap:10px;';
+    const txt = document.createElement('span');
+    txt.textContent = 'Claude Studio 主题、8 令牌调色工作坊与动态壁纸';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = '在 Claude Studio 控制室中配置主题与壁纸';
+    btn.addEventListener('click', () => {
+      try {
+        if (typeof window.__windowAction === 'function') {
+          window.__windowAction(JSON.stringify({ action: 'pulse', tab: 'appearance', section: 'theme' }));
+        }
+        window.postMessage({ type: 'ag-cs-studio-pulse', tab: 'appearance', section: 'theme' }, '*');
+      } catch {}
+    });
+    card.appendChild(txt);
+    card.appendChild(btn);
+    appearanceSec.appendChild(card);
+  }
+  function syncFeatureHost(currentCfg) {
+    const rootEl = document.documentElement;
+    if (rootEl) {
+      if (currentCfg?.compactChatLayout) rootEl.setAttribute('data-ag-cs-compact-chat', 'on');
+      else rootEl.removeAttribute('data-ag-cs-compact-chat');
+    }
+    if (Number(currentCfg?.wpRippleOpacity) === 0 && typeof unmountRipple === 'function') {
+      try { unmountRipple(); } catch {}
+    }
+    if (!featureHostBound && typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      featureHostBound = true;
+      document.addEventListener('click', onFeatureHostClick, true);
+      document.addEventListener('keydown', onFeatureHostKeyDown, true);
+    }
+    mountNativeSettingsAppearanceGuide();
+    for (const mod of getFeatureModules()) {
+      try { if (typeof mod.sync === 'function') mod.sync(currentCfg); } catch {}
+    }
+  }
+  function destroyFeatureHost() {
+    if (featureHostBound && typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+      featureHostBound = false;
+      document.removeEventListener('click', onFeatureHostClick, true);
+      document.removeEventListener('keydown', onFeatureHostKeyDown, true);
+    } else {
+      featureHostBound = false;
+    }
+    for (const mod of getFeatureModules()) {
+      try { if (typeof mod.destroy === 'function') mod.destroy(); } catch {}
+    }
+  }
+
   function destroy() {
+    destroyFeatureHost();
     for (const pending of pendingFileActions.values()) clearTimeout(pending.timer);
     pendingFileActions.clear();
     teardownCore();
@@ -19191,8 +19291,10 @@
     document.removeEventListener?.('DOMContentLoaded', onReady);
   }
   function start() {
-    if (document.documentElement) startLifecycle();
-    else {
+    if (document.documentElement) {
+      startLifecycle();
+      syncFeatureHost(cfg);
+    } else {
       document.addEventListener('readystatechange', onReady);
       document.addEventListener('DOMContentLoaded', onReady);
     }
