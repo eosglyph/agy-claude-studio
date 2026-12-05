@@ -20,11 +20,11 @@ description: >-
 
 调用 `ask_question` 向用户呈现 3 个简洁问题（如果用户用英文/日文沟通，对应切换提问语言）：
 
-1. **外观与质感（单选，5 套对称亮暗配色）**：
+1. **外观与质感（单选，8 套双态配色 + 8 令牌自定义调色工作坊 + 本地动态壁纸）**：
    - `(Recommended) Claude 暖灰（浅色）+ 毛玻璃质感` → `palette: "claude"`, `glassEffect: true`, `homeLayout: "studio"`
    - `Claude 暖灰（深色）+ 毛玻璃质感` → `palette: "claude-dark"`, `glassEffect: true`, `homeLayout: "studio"`
-   - `黑曜石（浅色）+ 毛玻璃质感` → `palette: "obsidian"`, `glassEffect: true`, `homeLayout: "studio"`
-   - `黑曜石（深色）+ 毛玻璃质感` → `palette: "obsidian-dark"`, `glassEffect: true`, `homeLayout: "studio"`
+   - `黑曜石（浅色 / 深色）` → `palette: "obsidian"` / `"obsidian-dark"`
+   - `更多双态预设（Nord / Catppuccin / Rosé Pine / Tokyo Night / Dracula / Emerald 均提供浅色与 -dark 深色）或 8 令牌自定义工作坊（palette: "custom" + customTheme）`
    - `保留 Antigravity 官方原色（只用汉化与效率功能）` → `palette: "host"`, `glassEffect: false`, `homeLayout: "off"`
 2. **界面语言与翻译（单选，简中/英文内置，繁中/粤语/日语按需从云端下载）**：
    - `(Recommended) 简体中文 + 技能与插件市场一键翻译` → `language: "zh-CN"`, `pluginPageTranslate: true`
@@ -54,4 +54,5 @@ description: >-
   1. 最右侧独立常驻 **Claude Studio** 控制室（`对话` 页看工作区、上下文与 `/btw` 旁支、`工具` 页跑本地脚本与快捷推送、`设置` 页微调各项开关并支持顶栏原地升级）；在对话右上角 `⋮ → 插件` 点击任意插件旁的 `📌` 还可钉选到顶栏一键三态切换；
   2. 在**插件市场**和**「设置 → 技能」**页面顶部点击 **「翻译此页」** 可按需一键翻译并秒切原文；
   3. 遇到其他插件被误翻，随时说「帮我把 XX 加入翻译保护名单」（触发 `studio-translation-protect`）；遇到样式没生效、更新超时或非 TUN 代理问题，随时说「帮我诊断 Claude Studio」（触发 `studio-doctor`）。
+  4. **Powertools 与 CLI 部署**：支持 `rewindPanel`（双击 Esc 回退）、`branchSession`（分支会话）、`messageEdit`（原地编辑）、`stageCollapse`（阶段折叠，与 `stagePromptInjection` 严格解耦）、本地动态壁纸（`wpMode`）与零依赖 CLI（`npm run setup` / `status` / `check-update` / `update` / `uninstall` 或 `install.ps1` / `install.sh`）。
 - 若用户在第 3 题勾选了「手机推送提醒」，立即询问是否现在接着用 `studio-notify` 配好手机推送。

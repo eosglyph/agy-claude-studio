@@ -366,7 +366,7 @@ test('sidecar AI translate APIs read, save, clear, and test with unsaved overrid
   }
 });
 
-test('cdp.js schema & REMOVE_EXPRESSION and build-installer.mjs whitelist include thoughtTranslate', () => {
+test('cdp.js schema & REMOVE_EXPRESSION and build-common.mjs payload include thoughtTranslate', async () => {
   assert.equal(cdp.DEFAULT_CONFIG.thoughtTranslate, true);
   assert.equal(cdp.CONFIG_VALIDATORS.thoughtTranslate, 'boolean');
   assert.equal(cdp.DEFAULT_CONFIG.thoughtAutoTranslate, true);
@@ -379,11 +379,9 @@ test('cdp.js schema & REMOVE_EXPRESSION and build-installer.mjs whitelist includ
   assert.equal(cdp.REMOVE_EXPRESSION.includes('.ag-cs-thought-tr-box'), true);
   assert.equal(cdp.REMOVE_EXPRESSION.includes('.ag-cs-thought-orig-hidden'), true);
 
-  const buildInstallerSrc = fs.readFileSync(
-    path.resolve(import.meta.dirname, '..', 'scripts', 'build-installer.mjs'),
-    'utf8'
-  );
-  assert.equal(buildInstallerSrc.includes("'ai-translate-core.js'"), true);
+  const { collectPluginPayloadFiles } = await import('../scripts/build-common.mjs');
+  const payload = collectPluginPayloadFiles();
+  assert.equal(payload.some((e) => e.name === 'src/ai-translate-core.js'), true);
 
   const studioHtml = fs.readFileSync(
     path.resolve(import.meta.dirname, '..', 'sidecars', 'studio', 'index.html'),

@@ -17,6 +17,19 @@ test('CONFIG_VALIDATORS and sanitizeConfig accept explicit dark palettes while s
     'obsidian-dark',
     'claude',
     'claude-dark',
+    'nord',
+    'nord-dark',
+    'catppuccin',
+    'catppuccin-dark',
+    'rosepine',
+    'rosepine-dark',
+    'tokyo',
+    'tokyo-dark',
+    'dracula',
+    'dracula-dark',
+    'emerald',
+    'emerald-dark',
+    'custom',
     'host',
   ]);
 
@@ -367,7 +380,17 @@ test('Studio sidecar HTML exposes all 5 palettes in all 5 locales and syncs data
   const optsMatch = html.match(/const PALETTE_OPTS = (\{[\s\S]*?\n\s*\});/);
   assert.ok(optsMatch, 'PALETTE_OPTS block exists');
   const paletteOpts = vm.runInNewContext(`(${optsMatch[1]})`);
-  const expectedIds = ['obsidian', 'obsidian-dark', 'claude', 'claude-dark', 'host'];
+  const expectedIds = [
+    'obsidian', 'obsidian-dark',
+    'claude', 'claude-dark',
+    'nord', 'nord-dark',
+    'catppuccin', 'catppuccin-dark',
+    'rosepine', 'rosepine-dark',
+    'tokyo', 'tokyo-dark',
+    'dracula', 'dracula-dark',
+    'emerald', 'emerald-dark',
+    'custom', 'host',
+  ];
   for (const lang of ['zh-CN', 'zh-TW', 'yue', 'en', 'ja']) {
     assert.ok(Array.isArray(paletteOpts[lang]), `PALETTE_OPTS includes ${lang}`);
     assert.deepEqual(

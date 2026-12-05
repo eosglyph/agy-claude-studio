@@ -527,7 +527,8 @@ test('MCP lifecycle host exposes zero tools and Studio UI exposes pure palettes,
   assert.ok(studioHtml.includes('agCsStudioActiveTab') && studioHtml.includes('agCsStudioCollapseDefaultV2'), 'Studio UI persists active tab and defaults settings cards collapsed on v2');
   assert.ok(studioHtml.includes('notify-section') && studioHtml.includes('overview-notify-card'), 'Studio UI includes mobile push cards on both Overview and Settings');
   assert.ok(studioHtml.includes('/api/notify') && studioHtml.includes('/api/notify/test'), 'Studio UI wires mobile push save and test endpoints');
-  assert.equal(/liangwufeng|performanceBackdrop/i.test(studioHtml), false, 'Studio UI contains no Liang Wufeng controls');
+  assert.ok(studioHtml.includes('liangwufeng') && studioHtml.includes('performanceBackdrop'), 'Studio UI exposes lightweight spectrum slider & backdrop controls');
+  assert.equal(/perf-assets\.js/i.test(studioHtml), false, 'Studio UI contains zero 602KB Base64 perf-assets.js bloat');
 
   const css = fs.readFileSync(path.join(ROOT_DIR, 'src', 'style.css'), 'utf8');
   assert.match(css, /\.agy-composer-footer\s*\{[\s\S]*?position:\s*relative\s*!important/, 'Composer footer establishes positioning context so Tier-1 controls stay immune to bottom HUD bar');
@@ -1431,7 +1432,7 @@ test('cdp.ensureMigratedPluginConfig migrates legacy agy-claude-style plugin_dat
     assert.equal(parsed.glassEffect, false);
     assert.equal(parsed.usageStatsEnabled, false);
     assert.equal(parsed.pinRightPane, 'studio', 'Legacy v1 config upgrades once to pinRightPane:studio for the independent 3-column dock');
-    assert.equal(parsed.configSchemaVersion, 2);
+    assert.equal(parsed.configSchemaVersion, 3);
   } finally {
     fs.rmSync(tmpBase, { recursive: true, force: true });
   }
@@ -5485,10 +5486,10 @@ test('Studio Settings groups and single-open accordion keep exactly one section 
 test('configSchemaVersion v2 enables pinRightPane once on upgrade while respecting later manual off, and 5-lang /compact presets stay synced & <=600 chars', () => {
   // 1. Pure in-memory sanitizeConfig still honors explicit pinRightPane:'off'
   assert.equal(cdp.sanitizeConfig({ pinRightPane: 'off' }).pinRightPane, 'off');
-  assert.equal(cdp.DEFAULT_CONFIG.configSchemaVersion, 2);
+  assert.equal(cdp.DEFAULT_CONFIG.configSchemaVersion, 3);
   assert.equal(cdp.DEFAULT_CONFIG.pinRightPane, 'studio');
 
-  // 2. File-level v1 -> v2 upgrade enables pinRightPane once, then respects manual off forever
+  // 2. File-level v1 -> v3 upgrade enables pinRightPane once, then respects manual off forever
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-cs-schema-v2-'));
   try {
     const cfgOffPath = path.join(tmpDir, 'cfg-off.json');
@@ -5501,23 +5502,23 @@ test('configSchemaVersion v2 enables pinRightPane once on upgrade while respecti
     assert.equal(upgraded.pinRightPane, 'studio', 'Upgrading v1 config with pinRightPane:off enables studio dock once');
     assert.equal(upgraded.palette, 'obsidian', 'Upgrade preserves existing palette');
     assert.equal(upgraded.compactPreset, 'dev', 'Upgrade preserves existing compactPreset');
-    assert.equal(upgraded.configSchemaVersion, 2);
+    assert.equal(upgraded.configSchemaVersion, 3);
     const persisted = JSON.parse(fs.readFileSync(cfgOffPath, 'utf8'));
-    assert.equal(persisted.configSchemaVersion, 2);
+    assert.equal(persisted.configSchemaVersion, 3);
     assert.equal(persisted.pinRightPane, 'studio');
 
     // User manually disables pinRightPane after upgrading -> must stay off on subsequent reads
     assert.equal(cdp.updateConfigSetting('pinRightPane', 'off', cfgOffPath), true);
     const afterOff = cdp.readConfig(cfgOffPath);
     assert.equal(afterOff.pinRightPane, 'off', 'Manual off after v2 upgrade must persist across reloads');
-    assert.equal(afterOff.configSchemaVersion, 2);
+    assert.equal(afterOff.configSchemaVersion, 3);
 
     // v1 config with retired usage-monitor also upgrades cleanly to studio
     const cfgUmPath = path.join(tmpDir, 'cfg-um.json');
     fs.writeFileSync(cfgUmPath, JSON.stringify({ pinRightPane: 'usage-monitor' }), 'utf8');
     const upgradedUm = cdp.readConfig(cfgUmPath);
     assert.equal(upgradedUm.pinRightPane, 'studio');
-    assert.equal(upgradedUm.configSchemaVersion, 2);
+    assert.equal(upgradedUm.configSchemaVersion, 3);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

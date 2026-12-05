@@ -1,8 +1,11 @@
 {
   "name": "agy-claude-studio",
-  "version": "2.4.0",
-  "description": "Claude Studio (agy-claude-studio) — Native Google Antigravity UI aesthetics plugin featuring Claude & Obsidian palettes, standalone glassmorphism, Gemini 4 Periodic Table model selector, Swarm 5-language localization, pixel crab mascot, and seamless antigravity-usage-monitor integration.",
+  "version": "3.0.0",
+  "description": "Claude Studio (agy-claude-studio) — Native Google Antigravity UI aesthetics & Powertools plugin featuring 8 dual-mode palettes + custom 8-token workshop, live local wallpaper engine, Gemini 4 Periodic Table model selector, Rewind/Fork/Edit, Swarm 5-language localization, non-TUN proxy, and zero-dependency CLI/PKZIP deployment.",
   "private": true,
+  "bin": {
+    "agy-claude-studio": "./scripts/cli.mjs"
+  },
   "scripts": {
     "test": "node --test test/*.test.mjs",
     "launch": "node src/inject.js --launch",
@@ -12,6 +15,11 @@
     "watch": "node src/inject.js --watch",
     "remove": "node src/remove.js",
     "build:locales": "node scripts/build-locale-packs.mjs",
-    "build:installer": "node scripts/build-installer.mjs"
+    "build:package": "node scripts/build-package.mjs",
+    "setup": "node scripts/cli.mjs install",
+    "status": "node scripts/cli.mjs status",
+    "check-update": "node scripts/cli.mjs check-update",
+    "update": "node scripts/cli.mjs update",
+    "uninstall": "node scripts/cli.mjs uninstall"
   }
 }

@@ -423,14 +423,41 @@
 
   /**
    * Normalize configured effort slider style identifier.
-   * Supports 'claude' (Claude Code), 'chatgpt' (Codex), and 'off' (native).
+   * Supports 'claude' (Claude Code), 'chatgpt' (Codex), 'liangwufeng' (Spectrum Gauge), and 'off' (native).
    */
   function normalizeEffortStyle(style) {
     if (style === false) return 'off';
     const raw = typeof style === 'string' ? style.trim().toLowerCase() : '';
     if (raw === 'off' || raw === 'none' || raw === 'disabled') return 'off';
     if (raw === 'chatgpt' || raw === 'codex') return 'chatgpt';
+    if (raw === 'liangwufeng' || raw === 'spectrum') return 'liangwufeng';
     return 'claude';
+  }
+
+  // Lightweight vector/Canvas spectrum color palette for 'liangwufeng' slider style (zero 602KB Base64 assets).
+  const PERF_PALETTE = Object.freeze([
+    { stop: 0.0, color: '#38bdf8', label: '轻风' },
+    { stop: 0.35, color: '#34d399', label: '行云' },
+    { stop: 0.7, color: '#f59e0b', label: '疾风' },
+    { stop: 1.0, color: '#ef4444', label: '破阵' },
+  ]);
+
+  function resolvePerformancePresets(steps = []) {
+    const list = Array.isArray(steps) && steps.length > 0 ? steps : ['low', 'medium', 'high'];
+    const n = list.length;
+    return list.map((step, i) => {
+      const t = n <= 1 ? 1 : i / (n - 1);
+      let chosen = PERF_PALETTE[0];
+      for (const p of PERF_PALETTE) {
+        if (t >= p.stop - 0.01) chosen = p;
+      }
+      return {
+        id: typeof step === 'string' ? step : (step?.id || `tier-${i}`),
+        ratio: t,
+        color: chosen.color,
+        badge: chosen.label,
+      };
+    });
   }
 
   const CODEX_TRACK_HEIGHT = 28;
@@ -721,5 +748,7 @@
     flashAt,
     flowAt,
     composeBlockColour,
+    PERF_PALETTE,
+    resolvePerformancePresets,
   };
 });

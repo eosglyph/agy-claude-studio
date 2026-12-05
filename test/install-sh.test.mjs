@@ -5,7 +5,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { buildPluginZip, buildZip } from '../scripts/build-installer.mjs';
+import { buildZip } from '../scripts/build-common.mjs';
+import { buildPluginPackage } from '../scripts/build-package.mjs';
+
+function buildPluginZip({ outputPath, outPath, version } = {}) {
+  return buildPluginPackage({ outFile: outputPath || outPath, version });
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');

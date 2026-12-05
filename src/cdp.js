@@ -7,7 +7,7 @@ const { execFileSync, spawn } = require('child_process');
 
 const STYLE_ID = 'ag-claude-studio-css';
 const LEGACY_STYLE_ID = 'ag-claude-style-css';
-const PLUGIN_VERSION = '2.4.0';
+const PLUGIN_VERSION = '3.0.0';
 const SETTING_BINDING = '__agClaudeStudioSetting';
 const STARTUP_GRACE_SECONDS = 90;
 const IS_MAC = process.platform === 'darwin';
@@ -135,12 +135,83 @@ function atomicWriteFileSync(filePath, content) {
   }
 }
 
-const CURRENT_CONFIG_SCHEMA_VERSION = 2;
+const CURRENT_CONFIG_SCHEMA_VERSION = 3;
+
+const CUSTOM_THEME_TOKEN_KEYS = [
+  'accent',
+  'canvas',
+  'sidebar',
+  'composer',
+  'bubble',
+  'fg',
+  'mutedFg',
+  'border',
+];
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+const SAFE_WP_FILE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/;
+const MAX_CONFIG_SERIALIZED_BYTES = 2048;
+
+function sanitizeCustomTheme(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out = {};
+  if (raw.mode === 'auto' || raw.mode === 'dark' || raw.mode === 'light') {
+    out.mode = raw.mode;
+  }
+  if (typeof raw.base === 'string' && /^[a-z0-9-]{1,32}$/.test(raw.base)) {
+    out.base = raw.base;
+  }
+  for (const key of CUSTOM_THEME_TOKEN_KEYS) {
+    if (typeof raw[key] === 'string' && HEX_COLOR_RE.test(raw[key].trim())) {
+      out[key] = raw[key].trim().toLowerCase();
+    }
+  }
+  return out;
+}
+
+function validateCustomTheme(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  for (const [k, v] of Object.entries(value)) {
+    if (k === 'mode') {
+      if (v !== 'auto' && v !== 'dark' && v !== 'light') return false;
+    } else if (k === 'base') {
+      if (typeof v !== 'string' || !/^[a-z0-9-]{1,32}$/.test(v)) return false;
+    } else if (CUSTOM_THEME_TOKEN_KEYS.includes(k)) {
+      if (typeof v !== 'string' || !HEX_COLOR_RE.test(v.trim())) return false;
+    } else {
+      return false;
+    }
+  }
+  return true;
+}
+
+function maskProxyUrlCredentials(rawUrl) {
+  const s = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+  if (!s) return '';
+  try {
+    const u = new URL(s);
+    if (u.username || u.password) {
+      const pathname = u.pathname && u.pathname !== '/' ? u.pathname : '';
+      return `${u.protocol}//***@${u.host}${pathname}`;
+    }
+    return s;
+  } catch {
+    return s.replace(/\/\/[^/@\s]+@/, '//***@');
+  }
+}
+
+function sanitizeConfigForPage(config) {
+  const out = { ...(config && typeof config === 'object' ? config : DEFAULT_CONFIG) };
+  if (typeof out.proxyUrl === 'string' && out.proxyUrl) {
+    out.proxyUrl = maskProxyUrlCredentials(out.proxyUrl);
+  }
+  return out;
+}
 
 const DEFAULT_CONFIG = {
   configSchemaVersion: CURRENT_CONFIG_SCHEMA_VERSION,
   language: 'zh-CN',
   palette: 'claude',
+  customTheme: {},
   glassEffect: true,
   homeLayout: 'studio',
   homeRipple: true,
@@ -161,9 +232,14 @@ const DEFAULT_CONFIG = {
   hudRimProgress: false,
   effortSliderStyle: 'chatgpt',
   effortAccent: true,
+  performanceBackdrop: 'off',
   smoothCaret: true,
   sidebarRestyle: true,
   sidebarCompact: true,
+  sidebarFoldEmpty: true,
+  compactChatLayout: false,
+  windowUnreadTitle: true,
+  hideOnClose: false,
   placeholderStyle: 'studio',
   compactEnhance: true,
   compactPreset: 'clean',
@@ -178,6 +254,30 @@ const DEFAULT_CONFIG = {
   toolbarPluginPin: true,
   quotaAutoRetry: true,
   geminiLoader: true,
+  rewindPanel: true,
+  undoConfirmMode: 'picker',
+  branchSession: true,
+  messageEdit: true,
+  stageCollapse: true,
+  stagePromptInjection: false,
+  taskProgressCard: false,
+  wpMode: 'off',
+  wpFile: '',
+  wpOpacity: 35,
+  wpBlur: 0,
+  wpDim: 25,
+  wpSurfaceAlpha: 76,
+  wpRippleOpacity: 35,
+  wpRate: 100,
+  wpPauseBlur: true,
+  proxyEnabled: false,
+  proxyUrl: '',
+  proxyBypass: 'localhost,127.0.0.1,::1',
+  proxyForceHttp1: true,
+  proxyColdStartAlert: true,
+  localTranscriptStats: false,
+  sshRemoteStats: false,
+  sshHost: '',
   receivePrerelease: false,
   i18nIgnoreSelectors: [],
   pinnedToolbarPlugins: ['agy-claude-studio/studio', 'swarm/swarm_board'],
@@ -186,10 +286,20 @@ const DEFAULT_CONFIG = {
   pollIntervalMs: 2500,
 };
 
-// Shared declarative schema consumed by inject.js and installer build manifests.
+// Shared declarative schema consumed by inject.js and build/CLI manifests.
 const CONFIG_VALIDATORS = {
   language: ['zh-CN', 'zh-TW', 'yue', 'en', 'ja'],
-  palette: ['obsidian', 'obsidian-dark', 'claude', 'claude-dark', 'host'],
+  palette: [
+    'obsidian', 'obsidian-dark',
+    'claude', 'claude-dark',
+    'nord', 'nord-dark',
+    'catppuccin', 'catppuccin-dark',
+    'rosepine', 'rosepine-dark',
+    'tokyo', 'tokyo-dark',
+    'dracula', 'dracula-dark',
+    'emerald', 'emerald-dark',
+    'custom', 'host',
+  ],
   glassEffect: 'boolean',
   homeLayout: ['studio', 'classic', 'off'],
   homeRipple: 'boolean',
@@ -208,11 +318,16 @@ const CONFIG_VALIDATORS = {
   hudTopBarMode: ['remaining', 'used'],
   hudBottomBar: 'boolean',
   hudRimProgress: 'boolean',
-  effortSliderStyle: ['claude', 'chatgpt', 'off'],
+  effortSliderStyle: ['claude', 'chatgpt', 'liangwufeng', 'off'],
   effortAccent: 'boolean',
+  performanceBackdrop: ['off', 'card', 'page'],
   smoothCaret: 'boolean',
   sidebarRestyle: 'boolean',
   sidebarCompact: 'boolean',
+  sidebarFoldEmpty: 'boolean',
+  compactChatLayout: 'boolean',
+  windowUnreadTitle: 'boolean',
+  hideOnClose: 'boolean',
   placeholderStyle: ['studio', 'host'],
   compactEnhance: 'boolean',
   compactPreset: ['empty', 'clean', 'dev', 'continue', 'custom'],
@@ -226,10 +341,33 @@ const CONFIG_VALIDATORS = {
   toolbarPluginPin: 'boolean',
   quotaAutoRetry: 'boolean',
   geminiLoader: 'boolean',
+  rewindPanel: 'boolean',
+  undoConfirmMode: ['picker', 'prompt', 'auto_both', 'auto_chat'],
+  branchSession: 'boolean',
+  messageEdit: 'boolean',
+  stageCollapse: 'boolean',
+  stagePromptInjection: 'boolean',
+  taskProgressCard: 'boolean',
+  wpMode: ['off', 'global', 'home'],
+  wpPauseBlur: 'boolean',
+  proxyEnabled: 'boolean',
+  proxyForceHttp1: 'boolean',
+  proxyColdStartAlert: 'boolean',
+  localTranscriptStats: 'boolean',
+  sshRemoteStats: 'boolean',
   receivePrerelease: 'boolean',
   autoRelaunchWithCdp: 'boolean',
   exitOnHostClose: 'boolean',
 };
+
+const NUMERIC_RANGE_VALIDATORS = Object.freeze({
+  wpOpacity: [5, 100],
+  wpBlur: [0, 48],
+  wpDim: [-50, 85],
+  wpSurfaceAlpha: [15, 100],
+  wpRippleOpacity: [0, 100],
+  wpRate: [25, 200],
+});
 
 const I18N_COMPAT_FILE = path.join(ROOT_DIR, 'i18n-compat.json');
 const REMOTE_I18N_COMPAT_URL =
@@ -279,6 +417,29 @@ function validateConfigSetting(key, value) {
   if (key === 'pollIntervalMs') {
     return Number.isInteger(value) && value >= 250 && value <= 60000;
   }
+  if (Object.prototype.hasOwnProperty.call(NUMERIC_RANGE_VALIDATORS, key)) {
+    const [min, max] = NUMERIC_RANGE_VALIDATORS[key];
+    return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
+  }
+  if (key === 'customTheme') {
+    return validateCustomTheme(value);
+  }
+  if (key === 'wpFile') {
+    return typeof value === 'string' && (value === '' || SAFE_WP_FILE_RE.test(value));
+  }
+  if (key === 'proxyUrl') {
+    if (typeof value !== 'string' || value.length > 256 || /[\s\r\n\0"'`$|&;<>]/.test(value)) return false;
+    if (value === '') return true;
+    return /^(?:https?|socks5h?):\/\/[^\s]+$/i.test(value);
+  }
+  if (key === 'proxyBypass') {
+    return typeof value === 'string' && value.length <= 256 && !/[\r\n\0"'`$|&;<>]/.test(value);
+  }
+  if (key === 'sshHost') {
+    if (typeof value !== 'string' || value.length > 120) return false;
+    if (value === '') return true;
+    return !value.startsWith('-') && /^[A-Za-z0-9._@:-]+$/.test(value);
+  }
   if (key === 'i18nIgnoreSelectors') {
     if (!Array.isArray(value) || value.length > 50) return false;
     return value.every((s) => typeof s === 'string' && s.trim().length > 0 && s.trim().length <= 160 && !/[\r\n\0<>{};]/.test(s));
@@ -315,6 +476,7 @@ function writeFileAtomic(filePath, content) {
 function sanitizeConfig(raw) {
   const out = {
     ...DEFAULT_CONFIG,
+    customTheme: {},
     i18nIgnoreSelectors: [...DEFAULT_CONFIG.i18nIgnoreSelectors],
     pinnedToolbarPlugins: [...DEFAULT_CONFIG.pinnedToolbarPlugins],
   };
@@ -323,6 +485,9 @@ function sanitizeConfig(raw) {
     if (Object.prototype.hasOwnProperty.call(raw, key) && raw[key] !== undefined) {
       out[key] = raw[key];
     }
+  }
+  if (raw.fileLinkContextMenu === undefined && typeof raw.fileContextMenu === 'boolean') {
+    out.fileLinkContextMenu = raw.fileContextMenu;
   }
   if (raw.pinRightPane === undefined && typeof raw.pinUsageMonitorPane === 'boolean') {
     out.pinRightPane = 'off';
@@ -344,9 +509,10 @@ function sanitizeConfig(raw) {
   } else if (!CONFIG_VALIDATORS.palette.includes(out.palette)) {
     out.palette = 'obsidian';
   }
+  out.customTheme = sanitizeCustomTheme(out.customTheme);
   out.i18nIgnoreSelectors = sanitizeSelectorList(out.i18nIgnoreSelectors);
   out.pinnedToolbarPlugins = sanitizePinnedToolbarPlugins(out.pinnedToolbarPlugins);
-  if (out.ringMode === 'context') {
+  if (out.ringMode === 'context' || out.ringMode === 'both') {
     out.ringMode = 'quota';
   } else if (out.ringMode === 'context-used') {
     out.ringMode = 'quota-used';
@@ -367,29 +533,80 @@ function sanitizeConfig(raw) {
       }
     }
   }
+  for (const [key, [min, max]] of Object.entries(NUMERIC_RANGE_VALIDATORS)) {
+    const n = Number(out[key]);
+    out[key] = Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : DEFAULT_CONFIG[key];
+  }
+  out.wpFile = typeof out.wpFile === 'string' && SAFE_WP_FILE_RE.test(out.wpFile.trim()) ? out.wpFile.trim() : '';
+  out.proxyUrl =
+    typeof out.proxyUrl === 'string' &&
+    out.proxyUrl.trim().length <= 256 &&
+    /^(?:https?|socks5h?):\/\/[^\s"'`$|&;<>]+$/i.test(out.proxyUrl.trim())
+      ? out.proxyUrl.trim()
+      : '';
+  out.proxyBypass =
+    typeof out.proxyBypass === 'string' && !/[\r\n\0"'`$|&;<>]/.test(out.proxyBypass)
+      ? out.proxyBypass.trim().slice(0, 256) || DEFAULT_CONFIG.proxyBypass
+      : DEFAULT_CONFIG.proxyBypass;
+  out.sshHost =
+    typeof out.sshHost === 'string' &&
+    out.sshHost.trim().length <= 120 &&
+    !out.sshHost.trim().startsWith('-') &&
+    /^[A-Za-z0-9._@:-]+$/.test(out.sshHost.trim())
+      ? out.sshHost.trim()
+      : '';
   if (!Number.isInteger(out.pollIntervalMs) || out.pollIntervalMs < 250 || out.pollIntervalMs > 60000) {
     out.pollIntervalMs = DEFAULT_CONFIG.pollIntervalMs;
   }
   out.compactCustomText =
     typeof out.compactCustomText === 'string' ? out.compactCustomText.replace(/\0/g, '').slice(0, 600) : '';
+  if (out.hideOnClose && out.exitOnHostClose) {
+    out.hideOnClose = false;
+  }
   out.configSchemaVersion =
     Number.isInteger(out.configSchemaVersion) && out.configSchemaVersion >= 1
       ? out.configSchemaVersion
       : CURRENT_CONFIG_SCHEMA_VERSION;
+  if (Buffer.byteLength(JSON.stringify(out), 'utf8') >= MAX_CONFIG_SERIALIZED_BYTES) {
+    out.compactCustomText = out.compactCustomText.slice(0, 120);
+    if (Buffer.byteLength(JSON.stringify(out), 'utf8') >= MAX_CONFIG_SERIALIZED_BYTES) {
+      out.i18nIgnoreSelectors = out.i18nIgnoreSelectors.slice(0, 10);
+      out.compactCustomText = '';
+    }
+  }
   return out;
 }
 
+const LEGACY_STYLE_SIGNATURE_KEYS = [
+  'fileContextMenu',
+  'wpMode',
+  'customTheme',
+  'rewindPanel',
+  'stageCollapse',
+  'hideOnClose',
+  'windowUnreadTitle',
+  'proxyEnabled',
+];
+
 function upgradePersistedConfig(raw) {
-  const prevSchema =
-    raw && typeof raw === 'object' && Number.isInteger(raw.configSchemaVersion)
-      ? raw.configSchemaVersion
-      : 1;
+  const isObj = Boolean(raw && typeof raw === 'object' && !Array.isArray(raw));
+  const hasSchemaVer = isObj && Number.isInteger(raw.configSchemaVersion);
+  const isLegacyStyleConfig =
+    isObj &&
+    !hasSchemaVer &&
+    LEGACY_STYLE_SIGNATURE_KEYS.some((k) => Object.prototype.hasOwnProperty.call(raw, k));
+  const prevSchema = hasSchemaVer ? raw.configSchemaVersion : 1;
   const config = sanitizeConfig(raw);
   let migrated = false;
-  if (prevSchema < CURRENT_CONFIG_SCHEMA_VERSION) {
-    // Schema v2: independent 3-column Claude Studio dock no longer blocks browser/files/terminal,
-    // so enable pinRightPane ('studio') once when upgrading from v1 configs.
-    config.pinRightPane = 'studio';
+  if (isLegacyStyleConfig) {
+    config.configSchemaVersion = CURRENT_CONFIG_SCHEMA_VERSION;
+    migrated = true;
+  } else if (prevSchema < CURRENT_CONFIG_SCHEMA_VERSION) {
+    if (prevSchema < 2) {
+      // Schema v2: independent 3-column Claude Studio dock no longer blocks browser/files/terminal,
+      // so enable pinRightPane ('studio') once when upgrading from v1 configs.
+      config.pinRightPane = 'studio';
+    }
     config.configSchemaVersion = CURRENT_CONFIG_SCHEMA_VERSION;
     migrated = true;
   }
@@ -607,7 +824,20 @@ function updateConfigSetting(key, value, configPath = CONFIG_FILE) {
   }
   backupCorruptConfig(configPath);
   const next = { ...readConfig(configPath), [key]: value };
-  writeFileAtomic(configPath, JSON.stringify(next, null, 2) + '\n');
+  if (key === 'hideOnClose' && value === true) {
+    next.exitOnHostClose = false;
+  } else if (key === 'exitOnHostClose' && value === true) {
+    next.hideOnClose = false;
+  }
+  const sanitized = sanitizeConfig(next);
+  if (key === 'hideOnClose' && value === true) {
+    sanitized.hideOnClose = true;
+    sanitized.exitOnHostClose = false;
+  } else if (key === 'exitOnHostClose' && value === true) {
+    sanitized.exitOnHostClose = true;
+    sanitized.hideOnClose = false;
+  }
+  writeFileAtomic(configPath, JSON.stringify(sanitized, null, 2) + '\n');
   return true;
 }
 
@@ -900,7 +1130,30 @@ function readCss() {
   return fs.readFileSync(path.join(__dirname, 'style.css'), 'utf8');
 }
 
-const RUNTIME_PARTS = ['i18n-locales.js', 'i18n-core.js', 'sidecar-core.js', 'usage-core.js', 'ripple-core.js', 'mascot-core.js', 'crab-assets.js', 'effort-core.js', 'periodic-core.js', 'quota-retry-core.js', 'stream-steps-core.js', 'ui-runtime.js'];
+const RUNTIME_PARTS = [
+  'i18n-locales.js',
+  'i18n-core.js',
+  'sidecar-core.js',
+  'usage-core.js',
+  'ripple-core.js',
+  'mascot-core.js',
+  'crab-assets.js',
+  'effort-core.js',
+  'periodic-core.js',
+  'quota-retry-core.js',
+  'stream-steps-core.js',
+  'features/theme-engine.js',
+  'features/wallpaper.js',
+  'features/sidebar-polish.js',
+  'features/file-menu.js',
+  'features/unread-title.js',
+  'features/hide-on-close.js',
+  'ui-rewind.js',
+  'features/branch-edit.js',
+  'features/stage-collapse.js',
+  'features/task-progress.js',
+  'ui-runtime.js',
+];
 
 function readRuntimeBundle() {
   return RUNTIME_PARTS.map((f) => fs.readFileSync(path.join(__dirname, f), 'utf8')).join('\n');
@@ -998,11 +1251,13 @@ function readPinnedPluginIcons(pinnedSidecarIds, opts = {}) {
 
 const FRAME_EARLY_SKIP_GUARD_JS = `const _agSkip=(()=>{const l=globalThis.location,p=(l?.protocol||'').toLowerCase();if(!p)return 0;if(/^(about|blob|data|chrome(-extension)?|devtools|vscode-webview|agy-favicon):$/.test(p))return 1;let u,sf=0;if(l.href)try{u=new URL(l.href)}catch{}const pn=l.pathname||u?.pathname||'';try{const w=globalThis.window;sf=!!w?.top&&w.top!=w}catch{sf=1}if(p=='plugin:')return!/^swarm--/i.test(l.hostname||l.host||u?.hostname||'')&&!/^plugin:\\/\\/swarm--/i.test(l.href||'');if(/^(vscode-)?file:$/.test(p))return sf||/\\.pdf$/i.test(pn);if(/^https?:$/.test(p)){if(!sf)return 0;const hs=(l.hostname||u?.hostname||'').toLowerCase();return!/^(127\\.0\\.0\\.1|localhost|::1|\\[::1\\])$/.test(hs)||!(/(^\\?|&)extension(View|Variant)(=|&|$)/i.test(u?.search||l.search||'')||/\\/c\\/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}(\\/|$)/i.test(pn))}return 0})();`;
 
-function buildInjectExpression(customConfig) {
-  const config = customConfig || readConfig();
+function buildInjectExpression(customConfig, wallpaperMeta = null) {
+  const rawConfig = customConfig || readConfig();
+  const config = sanitizeConfigForPage(rawConfig);
   const css = readCss();
   const bundle = readRuntimeBundle();
   const codeHash = computeHash(bundle);
+  const wpMeta = wallpaperMeta && typeof wallpaperMeta === 'object' ? wallpaperMeta : null;
   return `(() => {
     ${FRAME_EARLY_SKIP_GUARD_JS}
     if (_agSkip) {
@@ -1097,6 +1352,9 @@ function buildInjectExpression(customConfig) {
         }
         ${bundle}
         if (typeof globalThis.__agCsUiMain === 'function') {
+          if (${JSON.stringify(wpMeta)}) {
+            globalThis.__agCsWallpaperMeta = ${JSON.stringify(wpMeta)};
+          }
           const baseCfg = ${JSON.stringify(
             (() => {
               const extraOptOut = resolveExtraI18nOptOutSelectors(config);
@@ -1153,7 +1411,7 @@ function buildInjectExpression(customConfig) {
 }
 
 function buildConfigScriptExpression(customConfig, expectedCodeHash) {
-  const config = customConfig || readConfig();
+  const config = sanitizeConfigForPage(customConfig || readConfig());
   const expectedHash = expectedCodeHash || '';
   const extraOptOut = resolveExtraI18nOptOutSelectors(config);
   const periodicOverride = readPeriodicOverride();
@@ -1220,6 +1478,27 @@ const REMOVE_EXPRESSION = `(() => {
   delete globalThis.__agCsI18nCore;
   delete globalThis.__agCsSidecarCore;
   delete globalThis.__agCsLocales;
+  try { globalThis.__agCsThemeEngine?.destroy?.(); } catch {}
+  try { globalThis.__agCsWallpaper?.destroy?.(); } catch {}
+  try { globalThis.__agCsSidebarPolish?.destroy?.(); } catch {}
+  try { globalThis.__agCsFileMenu?.destroy?.(); } catch {}
+  try { globalThis.__agCsUnreadTitle?.destroy?.(); } catch {}
+  try { globalThis.__agCsHideOnClose?.destroy?.(); } catch {}
+  try { globalThis.__agCsRewind?.destroy?.(); } catch {}
+  try { globalThis.__agCsBranchEdit?.destroy?.(); } catch {}
+  try { globalThis.__agCsStageCollapse?.destroy?.(); } catch {}
+  try { globalThis.__agCsTaskProgress?.destroy?.(); } catch {}
+  delete globalThis.__agCsThemeEngine;
+  delete globalThis.__agCsWallpaper;
+  delete globalThis.__agCsWallpaperMeta;
+  delete globalThis.__agCsSidebarPolish;
+  delete globalThis.__agCsFileMenu;
+  delete globalThis.__agCsUnreadTitle;
+  delete globalThis.__agCsHideOnClose;
+  delete globalThis.__agCsRewind;
+  delete globalThis.__agCsBranchEdit;
+  delete globalThis.__agCsStageCollapse;
+  delete globalThis.__agCsTaskProgress;
   delete window.__agCsOnPeriodicSyncResult;
   try { globalThis[Symbol.for('ag-cs.pdf-measure-guard')]?.(); } catch {}
   const removed = (${require('./ui-runtime.js').clearRuntimeDom})();
@@ -1230,7 +1509,7 @@ const REMOVE_EXPRESSION = `(() => {
     root.style?.removeProperty?.('--antigravity-active-theme-id');
     if (root.getAttribute('data-ag-cjk') === '1') root.removeAttribute('data-ag-cjk');
   }
-  const styles = document.querySelectorAll('style#${STYLE_ID}, style#${LEGACY_STYLE_ID}');
+  const styles = document.querySelectorAll('style#${STYLE_ID}, style#${LEGACY_STYLE_ID}, style#ag-claude-studio-theme-vars');
   styles.forEach(n => n.remove());
   return { removed: removed + styles.length };
 })()`;
@@ -2395,6 +2674,13 @@ module.exports = {
   LEGACY_CONFIG_FILE,
   CONFIG_FILE,
   CURRENT_CONFIG_SCHEMA_VERSION,
+  CUSTOM_THEME_TOKEN_KEYS,
+  NUMERIC_RANGE_VALIDATORS,
+  MAX_CONFIG_SERIALIZED_BYTES,
+  sanitizeCustomTheme,
+  validateCustomTheme,
+  maskProxyUrlCredentials,
+  sanitizeConfigForPage,
   DEFAULT_CONFIG,
   CONFIG_VALIDATORS,
   I18N_COMPAT_FILE,

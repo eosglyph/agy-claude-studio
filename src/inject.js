@@ -445,7 +445,43 @@ async function watch({
       const trustedSource = cdpApi.trackBindingSource(session, page);
       await session.send('Page.enable');
       session.on('Runtime.bindingCalled', async ({ name, payload, executionContextId }) => {
-        if (name !== SETTING_BINDING || entry.retired) return;
+        if (entry.retired) return;
+        if (name === '__fileAction') {
+          try {
+            if (!await trustedSource(executionContextId, true)) return;
+            const msg = JSON.parse(payload);
+            const fileActionsMod = await import('./file-actions.mjs');
+            const result = await fileActionsMod.executeFileAction(msg);
+            if (!session.closed && msg?.requestId) {
+              await session.evaluate(`window.__agClaudeStudio?.onFileLinkActionResult?.(${JSON.stringify({ requestId: msg.requestId, ...result })})`).catch(() => {});
+            }
+          } catch {}
+          return;
+        }
+        if (name === '__wallpaperRead') {
+          try {
+            if (!await trustedSource(executionContextId, false)) return;
+            const msg = JSON.parse(payload);
+            const wpStore = await import('./wallpaper-store.mjs');
+            const dir = wpStore.getDefaultWallpaperDir(cdpApi.PLUGIN_DATA_DIR || '');
+            const chunk = wpStore.readWallpaperChunk(msg.fileName, msg.offset, undefined, dir);
+            if (!session.closed && msg?.requestId) {
+              await session.evaluate(`window.__agCsOnWallpaperChunk?.(${JSON.stringify({ requestId: msg.requestId, ...chunk })})`).catch(() => {});
+            }
+          } catch {}
+          return;
+        }
+        if (name === '__windowAction') {
+          try {
+            if (!await trustedSource(executionContextId, false)) return;
+            const msg = JSON.parse(payload);
+            if (msg?.action === 'pulse') {
+              await session.evaluate(`window.postMessage(${JSON.stringify({ type: 'ag-cs-studio-pulse', tab: msg.tab || 'appearance', section: msg.section || 'theme' })}, '*')`).catch(() => {});
+            }
+          } catch {}
+          return;
+        }
+        if (name !== SETTING_BINDING) return;
         try {
           const msg = JSON.parse(payload);
           const fileAction = msg?.action === 'fileLinkAction';
@@ -527,6 +563,9 @@ async function watch({
       });
       await session.send('Runtime.enable');
       await session.send('Runtime.addBinding', { name: SETTING_BINDING });
+      await session.send('Runtime.addBinding', { name: '__fileAction' }).catch(() => {});
+      await session.send('Runtime.addBinding', { name: '__wallpaperRead' }).catch(() => {});
+      await session.send('Runtime.addBinding', { name: '__windowAction' }).catch(() => {});
       const res = await apply(entry);
       if (res.status === 'paused') {
         session.onClose = null;

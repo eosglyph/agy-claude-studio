@@ -6576,3 +6576,123 @@ html[data-ag-cs-style][data-ag-cs-wf-summary="on"] [data-ag-cs-wf-row-summary]:h
     transition: none;
   }
 }
+
+/* === Phase 1B–3 Merged Styles (Compact Chat, Sidebar Polish, Wallpaper, Powertools) === */
+html[data-ag-cs-style][data-ag-cs-compact-chat="on"] [data-testid="agent-response"] {
+  line-height: 1.46;
+}
+html[data-ag-cs-style][data-ag-cs-compact-chat="on"] [data-testid="agent-response"] p,
+html[data-ag-cs-style][data-ag-cs-compact-chat="on"] [data-testid="agent-response"] li {
+  margin-top: 0.25em;
+  margin-bottom: 0.25em;
+}
+
+/* Sidebar hierarchy polish & empty-project fold (zero forced reflow) */
+html[data-ag-cs-style][data-ag-cs-sidebar="on"] [data-ag-cs-empty-folded="1"] {
+  display: none !important;
+}
+html[data-ag-cs-style][data-ag-cs-sidebar="on"] [data-ag-cs-active-conv="1"] {
+  position: relative;
+  border-radius: 8px;
+  background: var(--ag-cs-accent-soft, rgba(217, 119, 87, 0.14));
+}
+html[data-ag-cs-style][data-ag-cs-sidebar="on"] [data-ag-cs-active-conv="1"]::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 4px;
+  bottom: 4px;
+  width: 2.5px;
+  border-radius: 2px;
+  background: var(--ag-cs-accent, #d97757);
+}
+html[data-ag-cs-style][data-ag-cs-sidebar="on"] [data-ag-cs-active-group="1"] {
+  border-left: 1px solid var(--ag-cs-border, rgba(128, 128, 128, 0.25));
+}
+html[data-ag-cs-style][data-ag-cs-sidebar="on"] [data-ag-cs-rel-time="1"] {
+  font-variant-numeric: tabular-nums;
+  margin-left: auto;
+  opacity: 0.68;
+}
+
+/* Local live wallpaper layer (excludes built-in browser wcvbrowser & media lightbox) */
+#ag-cs-wallpaper-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+#ag-cs-wallpaper-layer .ag-cs-wp-media {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: var(--ag-cs-wp-opacity, 0.35);
+  filter: blur(var(--ag-cs-wp-blur, 0px));
+}
+html[data-ag-cs-style][data-ag-cs-wp-mode="global"] [data-testid="conversation-view"],
+html[data-ag-cs-style][data-ag-cs-wp-mode="global"] [data-testid="sidebar-split"] {
+  background-color: color-mix(in srgb, var(--ag-cs-canvas, transparent) calc(var(--ag-cs-wp-surface-alpha, 0.76) * 100%), transparent);
+}
+html[data-ag-cs-style][data-ag-cs-wp-mode] [data-testid*="browser"],
+html[data-ag-cs-style][data-ag-cs-wp-mode] wcvbrowser {
+  background-color: var(--ag-cs-canvas, #ffffff) !important;
+  isolation: isolate;
+}
+
+/* File context menu, Rewind panel, Inline edit, Task progress card, Pulse highlight */
+.ag-cs-file-menu,
+.ag-cs-rewind-panel {
+  position: fixed;
+  z-index: 99990;
+  min-width: 200px;
+  padding: 6px;
+  border-radius: 10px;
+  background: var(--ag-cs-popover-bg, #1f1d1b);
+  color: var(--ag-cs-fg, #f0ebe4);
+  border: 1px solid var(--ag-cs-popover-border, rgba(255, 255, 255, 0.12));
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.32);
+}
+.ag-cs-rewind-panel {
+  left: 50%;
+  top: 20%;
+  transform: translateX(-50%);
+  width: min(520px, 90vw);
+  padding: 12px;
+}
+.ag-cs-file-menu-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 6px 10px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.ag-cs-file-menu-item:hover {
+  background: var(--ag-cs-accent-soft, rgba(217, 119, 87, 0.16));
+}
+.ag-cs-task-progress-card {
+  position: fixed;
+  right: 18px;
+  top: 56px;
+  z-index: 9990;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--ag-cs-popover-bg, #1f1d1b);
+  color: var(--ag-cs-fg, #f0ebe4);
+  border: 1px solid var(--ag-cs-border, rgba(255, 255, 255, 0.12));
+  font-size: 12px;
+}
+@keyframes ag-cs-pulse-ring {
+  0% { box-shadow: 0 0 0 0 rgba(217, 119, 87, 0.55); }
+  70% { box-shadow: 0 0 0 10px rgba(217, 119, 87, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(217, 119, 87, 0); }
+}
+.ag-cs-pulse-highlight,
+#ag-cs-settings-sec.is-pulse-highlight {
+  animation: ag-cs-pulse-ring 1.1s ease-out 2;
+}
+

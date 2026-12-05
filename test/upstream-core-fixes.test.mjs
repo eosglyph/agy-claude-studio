@@ -279,17 +279,10 @@ test('closeBrowserViaCdp sends Browser.close over a loopback websocket only', as
   assert.equal(await cdp.closeBrowserViaCdp(0, { fetchFn: fetchOk, connect }), false);
 });
 
-// ── P2-2 · Installer AV hygiene + High-DPI (static source guards) ───────────
-test('installer self-delete avoids PowerShell -EncodedCommand and form scales by DPI', () => {
-  const src = fs.readFileSync(path.join(root, 'installer', 'setup', 'Program.cs'), 'utf8');
-  assert.equal(/EncodedCommand/.test(src), false);
-  assert.match(src, /new ProcessStartInfo\("cmd\.exe"/);
-  assert.match(src, /SuspendLayout\(\);\s*AutoScaleDimensions = new SizeF\(96F, 96F\);\s*AutoScaleMode = AutoScaleMode\.Dpi;/);
-  assert.match(src, /Controls\.Add\(_closeBtn\);\s*ResumeLayout\(false\);\s*PerformLayout\(\);/);
-  assert.equal(/AutoScaleMode\.Font/.test(src), false);
-  // C# 5 guard for the newly added code
-  assert.equal(/\$"/.test(src), false);
-  assert.equal(/\?\.\w/.test(src.replace(/"(?:[^"\\]|\\.)*"/g, '""')), false);
+// ── P2-2 · Binary C# installer retired in v3.0.0 ────────────────────────────
+test('binary installer directory is retired in v3.0.0', () => {
+  assert.equal(fs.existsSync(path.join(root, 'installer', 'setup', 'Program.cs')), false);
+  assert.equal(fs.existsSync(path.join(root, 'installer', 'common', 'CdpClient.cs')), false);
 });
 
 // ── P2-1 · GTX chunking never splits surrogate pairs ────────────────────────
@@ -355,31 +348,7 @@ test('sidecar and MCP host JSON file reads are BOM-safe', () => {
   assert.equal(/JSON\.parse\(fs\.readFileSync\(/.test(host), false);
 });
 
-// ── Dual-Review Regressions (Astra P1-1/P1-2/P1-3/P2-1 & Neon P1-6/P2-3/P2-4) ─
-test('C# CdpClient excludes wcvBrowser/agy-browser and sends CDP Browser.close before CloseMainWindow', () => {
-  const cs = fs.readFileSync(path.join(root, 'installer', 'common', 'CdpClient.cs'), 'utf8');
-  assert.match(cs, /raw\.IndexOf\("wcvBrowser",\s*StringComparison\.OrdinalIgnoreCase\)\s*>=\s*0/);
-  assert.match(cs, /raw\.StartsWith\("agy-browser:",\s*StringComparison\.OrdinalIgnoreCase\)/);
-  assert.match(cs, /raw\.StartsWith\("blob:",\s*StringComparison\.OrdinalIgnoreCase\)/);
-  assert.match(cs, /raw\.StartsWith\("view-source:",\s*StringComparison\.OrdinalIgnoreCase\)/);
-  assert.match(cs, /public static bool TryCloseBrowserViaCdp\(/);
-  assert.match(cs, /SendAsync\("Browser\.close"/);
-  const relaunchIdx = cs.indexOf('public static bool RelaunchAntigravityWithCdp(');
-  const tryCloseIdx = cs.indexOf('TryCloseBrowserViaCdp(', relaunchIdx);
-  const closeMainIdx = cs.indexOf('CloseMainWindow()', relaunchIdx);
-  assert.ok(relaunchIdx > 0 && tryCloseIdx > relaunchIdx && closeMainIdx > tryCloseIdx);
-  // Strict C# 5 checks
-  assert.equal(/\$"/.test(cs), false);
-  assert.equal(/\?\.\w/.test(cs.replace(/"(?:[^"\\]|\\.)*"/g, '""')), false);
-});
-
-test('Program.cs self-delete uses /d /v:off, disabledelayedexpansion, rejects CR/LF, and handles % paths', () => {
-  const cs = fs.readFileSync(path.join(root, 'installer', 'setup', 'Program.cs'), 'utf8');
-  assert.match(cs, /setlocal disabledelayedexpansion/);
-  assert.match(cs, /"\/d \/v:off \/s \/c /);
-  assert.match(cs, /Replace\("%",\s*"%%"\)/);
-  assert.match(cs, /'\\r',\s*'\\n'/);
-});
+// ── Dual-Review Regressions: C# installer retired in v3.0.0 ─────────────────
 
 test('prepareBackgroundProcess falls back to tmpdir when createDir is false and stateDir is missing', () => {
   const dir = mkTmp('agy-cwd-fallback-');

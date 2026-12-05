@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "agyVersion": "2.38.0",
-  "updatedAt": "2026-12-04",
+  "updatedAt": "2026-12-05",
   "locales": {
     "zh-CN": {
       "file": "zh-CN.json",
@@ -12,7 +12,7 @@
       "timeRuleCount": 9,
       "sentenceCount": 6,
       "bytes": 140844,
-      "sha256": "65e6268942fa4f2eeba3308174830e2658106104410fe21266859f5f243806f5"
+      "sha256": "0c5d66e35d0f19819faeb141035bad8d754548574e11be2c1d6eaf4750aff4e8"
     },
     "zh-TW": {
       "file": "zh-TW.json",
@@ -23,7 +23,7 @@
       "timeRuleCount": 9,
       "sentenceCount": 6,
       "bytes": 142378,
-      "sha256": "b3fb29b5eae458c5459c43cf9d4a6e4549783800f997fccdb4652278ba995edb"
+      "sha256": "c01d80e94e836b79c6cba4470352ac970d485b5ce4f4d1f596c3a653b802cd3b"
     },
     "yue": {
       "file": "yue.json",
@@ -34,7 +34,7 @@
       "timeRuleCount": 9,
       "sentenceCount": 6,
       "bytes": 139909,
-      "sha256": "8e0bc91f2d5b5c8660a6f8aa11e2d895a6e89a208c519d70c77454d08c08943c"
+      "sha256": "9664da2ee7995e8b2d948b8c650898ba4d5f9e7017cc33c0c310341cbdc93e7c"
     },
     "ja": {
       "file": "ja.json",
@@ -45,7 +45,7 @@
       "timeRuleCount": 9,
       "sentenceCount": 6,
       "bytes": 168168,
-      "sha256": "f8ada18c0b74fd389c3f95119496f71bc7369f20a1a848ec5c6c839f86cbc7a9"
+      "sha256": "e712cb55aa5717490b4b29a906210f27bf3e4b7bcfe1b60e46d871174dbf82ae"
     }
   }
 }

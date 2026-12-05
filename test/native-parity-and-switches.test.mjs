@@ -41,6 +41,10 @@ const ALL_OFF_CONFIG = {
   smoothCaret: false,
   sidebarRestyle: false,
   sidebarCompact: false,
+  sidebarFoldEmpty: false,
+  compactChatLayout: false,
+  windowUnreadTitle: false,
+  hideOnClose: false,
   placeholderStyle: 'host',
   compactEnhance: false,
   compactPreset: 'clean', // Intentionally non-empty to verify runtime guard when compactEnhance=false
@@ -54,6 +58,13 @@ const ALL_OFF_CONFIG = {
   toolbarPluginPin: false,
   quotaAutoRetry: false,
   geminiLoader: false,
+  rewindPanel: false,
+  branchSession: false,
+  messageEdit: false,
+  stageCollapse: false,
+  stagePromptInjection: false,
+  taskProgressCard: false,
+  wpMode: 'off',
 };
 
 function createDomSandbox({ electronNative = null, getComputedStyleImpl = null } = {}) {
@@ -519,6 +530,9 @@ test('Sidecar settings UI has 5-locale entries, updated groups, flat sub-rows, a
     'stepTimelineStyle',
     'sidebarRestyle',
     'sidebarCompact',
+    'sidebarFoldEmpty',
+    'compactChatLayout',
+    'wpMode',
     'placeholderStyle',
     'logoInk',
     'periodicSelector',
@@ -533,6 +547,14 @@ test('Sidecar settings UI has 5-locale entries, updated groups, flat sub-rows, a
     'quotaAutoRetry',
     'compactEnhance',
     'compactPreset',
+    'rewindPanel',
+    'undoConfirmMode',
+    'branchSession',
+    'messageEdit',
+    'stageCollapse',
+    'stagePromptInjection',
+    'taskProgressCard',
+    'windowUnreadTitle',
   ]);
   assert.equal(api.SUB_ROW_KEYS.size, 0, 'all dependent rows use flat full-width Claude style');
   assert.equal(api.isRowDimmed('compactPreset', { compactEnhance: false }), true);
@@ -666,11 +688,12 @@ test('style.css has zero unguarded host visual rules active when all switches ar
     if (/data-ag-cs-palette\$=["']?-dark/.test(sel)) return true;
     if (/:not\(\[data-ag-cs-palette=["']?host["']?\]\)/.test(sel)) return true;
     // Active only when a specific feature switch is ON
-    if (/data-ag-cs-(glass|composer|sidebar|sidebar-compact|effort-accent|smooth-caret|periodic|gemini-loader|home-ripple|rim|wf-summary|fx-glass|fx-glow|fx-media|fx-scrollbar|fx-terminal|fx-voice)=["']?on/.test(sel)) return true;
+    if (/data-ag-cs-(glass|composer|sidebar|sidebar-compact|compact-chat|effort-accent|smooth-caret|periodic|gemini-loader|home-ripple|rim|wf-summary|fx-glass|fx-glow|fx-media|fx-scrollbar|fx-terminal|fx-voice)=["']?on/.test(sel)) return true;
+    if (/data-ag-cs-wp-mode/.test(sel)) return true;
     if (/data-ag-cs-step-timeline=["']?(guide|card)/.test(sel)) return true;
     if (/data-ag-cs-native-ctx-ring=["']?hide/.test(sel)) return true;
     if (/data-ag-cs-home=["']?(studio|classic)/.test(sel)) return true;
-    if (/data-ag-cs-effort-slider=["']?(claude|chatgpt|on)/.test(sel)) return true;
+    if (/data-ag-cs-effort-slider=["']?(claude|chatgpt|liangwufeng|on)/.test(sel)) return true;
     if (/data-ag-cs-logo-ink=["']?(accent|foreground)/.test(sel)) return true;
     if (/data-ag-cs-pin-sidecar=["']?studio/.test(sel)) return true;
     // Active only on JS-tagged transient states or own plugin elements
@@ -798,9 +821,13 @@ test('dormancy classification accounts for every default and config validator', 
   const passive = ['configSchemaVersion', 'pollIntervalMs', 'autoRelaunchWithCdp', 'exitOnHostClose',
     'homeRipple', 'placeholderStyle', 'effortAccent', 'hudTopBarMode', 'compactPreset', 'compactCustomText',
     'pluginPageTranslate', 'i18nIgnoreSelectors', 'pinnedToolbarPlugins', 'receivePrerelease',
-    'thoughtTranslate', 'thoughtAutoTranslate', 'thoughtAutoExpand'];
+    'thoughtTranslate', 'thoughtAutoTranslate', 'thoughtAutoExpand',
+    'customTheme', 'performanceBackdrop', 'undoConfirmMode', 'stagePromptInjection',
+    'wpFile', 'wpOpacity', 'wpBlur', 'wpDim', 'wpSurfaceAlpha', 'wpRippleOpacity', 'wpRate', 'wpPauseBlur',
+    'proxyEnabled', 'proxyUrl', 'proxyBypass', 'proxyForceHttp1', 'proxyColdStartAlert',
+    'localTranscriptStats', 'sshRemoteStats', 'sshHost'];
   for (const key of new Set([...Object.keys(cdp.DEFAULT_CONFIG), ...Object.keys(cdp.CONFIG_VALIDATORS)])) {
-    const val = key === 'nativeContextRing' ? 'hide' : typeof cdp.DEFAULT_CONFIG[key] === 'boolean' ? true : cdp.DEFAULT_CONFIG[key];
+    const val = key === 'nativeContextRing' ? 'hide' : key === 'wpMode' ? 'global' : typeof cdp.DEFAULT_CONFIG[key] === 'boolean' ? true : cdp.DEFAULT_CONFIG[key];
     assert.equal(disabled({ ...ALL_OFF_CONFIG, [key]: val }), passive.includes(key), key);
   }
   assert.equal(disabled({ ...ALL_OFF_CONFIG, receivePrerelease: true, thoughtTranslate: true }), false, 'thoughtTranslate');

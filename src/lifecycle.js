@@ -1601,6 +1601,7 @@ const WINDOWS_RELAUNCH_PROXY_ENV_KEYS = Object.freeze([
   'ALL_PROXY',
   'NO_PROXY',
   'NODE_USE_ENV_PROXY',
+  'GODEBUG',
 ]);
 const WINDOWS_RELAUNCH_PROXY_ENV_KEY_SET = new Set(WINDOWS_RELAUNCH_PROXY_ENV_KEYS);
 
@@ -1637,7 +1638,7 @@ function psSingleQuote(val) {
   return `'${String(val ?? '').replace(/'/g, "''")}'`;
 }
 
-function buildWindowsRelaunchInnerScript(executablePath, stalePortFiles = [], kind = 'desktop', env = null) {
+function buildWindowsRelaunchInnerScript(executablePath, stalePortFiles = [], kind = 'desktop', env = null, extraArgs = []) {
   const procName = kind === 'ide' ? 'Antigravity IDE' : 'Antigravity';
   const portLiterals = (Array.isArray(stalePortFiles) ? stalePortFiles : [])
     .map((p) => String(p || '').trim())
@@ -1649,6 +1650,10 @@ function buildWindowsRelaunchInnerScript(executablePath, stalePortFiles = [], ki
     ([key, val]) => `    [System.Environment]::SetEnvironmentVariable(${psSingleQuote(key)}, ${psSingleQuote(val)}, 'Process')`
   );
   const proxyEnvBlock = proxyEnvLines.length > 0 ? `${proxyEnvLines.join('\n')}\n` : '';
+  const launchArgs = ['--remote-debugging-port=0', ...(Array.isArray(extraArgs) ? extraArgs : []).map((a) => String(a || '').trim()).filter(Boolean)];
+  const argListExpr = launchArgs.length === 1
+    ? psSingleQuote(launchArgs[0])
+    : `@(${launchArgs.map(psSingleQuote).join(', ')})`;
 
   return `
 try {
@@ -1695,7 +1700,7 @@ try {
 
   if ($exe -and (Test-Path -LiteralPath $exe)) {
     $workDir = Split-Path -Parent $exe
-${proxyEnvBlock}    Start-Process -FilePath $exe -ArgumentList '--remote-debugging-port=0' -WorkingDirectory $workDir
+${proxyEnvBlock}    Start-Process -FilePath $exe -ArgumentList ${argListExpr} -WorkingDirectory $workDir
   }
 } finally {
   if ($PSCommandPath -and (Test-Path -LiteralPath $PSCommandPath)) {
@@ -1724,6 +1729,7 @@ async function triggerDesktopHostRelaunch({
   homeDir = os.homedir(),
   stalePortFiles = [],
   tempDir = '',
+  config = null,
   execFileFn = null,
   spawnFn = null,
   existsFn = fs.existsSync,
@@ -1753,6 +1759,17 @@ async function triggerDesktopHostRelaunch({
   }
 
   const cleanEnv = buildSanitizedDesktopRelaunchEnv(env);
+  let proxyExtraArgs = [];
+  if (config && config.proxyEnabled === true && config.proxyUrl) {
+    try {
+      const proxyMod = await import('./proxy.mjs');
+      const launchOpts = proxyMod.buildProxyLaunchOptions(config);
+      if (launchOpts.enabled) {
+        Object.assign(cleanEnv, launchOpts.env);
+        proxyExtraArgs = launchOpts.args;
+      }
+    } catch {}
+  }
   const cleanStaleFiles = (Array.isArray(stalePortFiles) ? stalePortFiles : [])
     .map((p) => String(p || '').trim())
     .filter(Boolean);
@@ -1762,7 +1779,8 @@ async function triggerDesktopHostRelaunch({
       hostInfo.executablePath,
       cleanStaleFiles,
       hostInfo.kind,
-      cleanEnv
+      cleanEnv,
+      proxyExtraArgs
     );
     const resolvedTempDir = String(tempDir || env?.TEMP || env?.TMP || os.tmpdir()).trim();
     mkdirFn(resolvedTempDir, { recursive: true });

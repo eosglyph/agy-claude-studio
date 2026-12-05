@@ -3864,6 +3864,69 @@
       </div>
     </div>
 
+    <!-- v3.0 Interactive Studio Cards: Non-TUN Proxy, 8-Token Theme Workshop, Local Wallpaper Library & Optional Telemetry -->
+    <div class="card" id="studio-proxy-card" data-settings-group="basics" style="margin-top:10px;padding:12px;">
+      <div style="font-weight:600;margin-bottom:6px;">Windows / 桌面非 TUN 独立代理</div>
+      <div id="proxy-coldstart-banner" style="display:none;margin-bottom:8px;padding:6px 8px;border-radius:6px;background:rgba(217,119,87,0.16);font-size:12px;">
+        <span>检测到代理配置尚未在当前宿主进程生效</span>
+        <button type="button" class="update-pill-btn" id="btn-proxy-relaunch" style="margin-left:8px;">带参重启</button>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+        <input id="inp-proxy-url" type="text" placeholder="http://127.0.0.1:7890" style="flex:1;min-width:160px;padding:5px 8px;border-radius:6px;" />
+        <button type="button" class="update-pill-btn" id="btn-proxy-save">保存</button>
+        <button type="button" class="update-pill-btn" id="btn-proxy-test">测试连通</button>
+      </div>
+      <div style="display:flex;gap:6px;align-items:center;font-size:12px;opacity:0.85;">
+        <input id="inp-proxy-bypass" type="text" placeholder="localhost,127.0.0.1,::1" style="flex:1;padding:4px 8px;border-radius:6px;" />
+        <label style="display:flex;align-items:center;gap:4px;"><input id="chk-proxy-http1" type="checkbox" checked /> GODEBUG=http2client=0</label>
+      </div>
+      <div id="proxy-status-msg" style="font-size:11px;opacity:0.75;margin-top:4px;">回环地址 (localhost, 127.0.0.1, ::1, [::1]) 自动锁定在 NO_PROXY 中以防侧栏白屏</div>
+    </div>
+
+    <div class="card" id="studio-custom-theme-card" data-settings-group="appearance" style="margin-top:10px;padding:12px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+        <span style="font-weight:600;">8 令牌自定义调色工作坊</span>
+        <select id="sel-custom-theme-mode" style="padding:2px 6px;border-radius:6px;">
+          <option value="auto">自动 (Auto)</option>
+          <option value="dark">强制深色 (Dark)</option>
+          <option value="light">强制浅色 (Light)</option>
+        </select>
+      </div>
+      <div id="custom-theme-tokens-grid" style="display:grid;grid-template-columns:repeat(2,1fr);gap:6px;font-size:12px;"></div>
+      <div style="margin-top:8px;display:flex;gap:6px;">
+        <button type="button" class="update-pill-btn" id="btn-custom-theme-save">应用自定义令牌</button>
+      </div>
+    </div>
+
+    <div class="card" id="studio-wallpaper-card" data-settings-group="appearance" style="margin-top:10px;padding:12px;">
+      <div style="font-weight:600;margin-bottom:6px;">本地动态壁纸媒体库 (MP4/WebM/GIF/PNG/JPG · ≤128MB)</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+        <input id="inp-wp-file" type="file" accept=".mp4,.webm,.gif,.webp,.png,.jpg,.jpeg" style="font-size:12px;max-width:210px;" />
+        <input id="inp-wp-local-path" type="text" placeholder="或输入本机绝对路径导入" style="flex:1;min-width:140px;padding:4px 8px;border-radius:6px;font-size:12px;" />
+        <button type="button" class="update-pill-btn" id="btn-wp-import">导入</button>
+      </div>
+      <div id="wp-upload-progress" style="font-size:11px;opacity:0.8;margin-bottom:6px;"></div>
+      <div id="wp-library-list" style="display:flex;flex-direction:column;gap:4px;margin-bottom:8px;font-size:12px;"></div>
+      <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:6px;font-size:11px;">
+        <label>透明度 <input id="rng-wp-opacity" type="range" min="5" max="100" value="35" /></label>
+        <label>模糊度 <input id="rng-wp-blur" type="range" min="0" max="48" value="0" /></label>
+        <label>遮罩暗度 <input id="rng-wp-dim" type="range" min="-50" max="85" value="25" /></label>
+        <label>面板透光度 <input id="rng-wp-surface" type="range" min="15" max="100" value="76" /></label>
+        <label>波纹透明度(0%=卸载) <input id="rng-wp-ripple" type="range" min="0" max="100" value="35" /></label>
+        <label>播放倍速(%) <input id="rng-wp-rate" type="range" min="25" max="200" value="100" /></label>
+      </div>
+    </div>
+
+    <details class="card" id="studio-telemetry-extra-card" data-settings-group="telemetry" style="margin-top:10px;padding:10px;">
+      <summary style="font-weight:600;cursor:pointer;">本地 / SSH 历史轨迹只读统计（默认关闭）</summary>
+      <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;">
+        <button type="button" class="update-pill-btn" id="btn-tel-local">读取本地轨迹</button>
+        <input id="inp-ssh-host" type="text" placeholder="SSH Host (e.g. dev-box)" style="flex:1;min-width:120px;padding:4px 8px;border-radius:6px;font-size:12px;" />
+        <button type="button" class="update-pill-btn" id="btn-tel-ssh">读取 SSH 轨迹</button>
+      </div>
+      <pre id="tel-extra-output" style="margin-top:6px;font-size:11px;white-space:pre-wrap;opacity:0.85;"></pre>
+    </details>
+
     <div class="footer-actions">
       <button class="ghost-reset" id="btn-reset"></button>
     </div>
@@ -3881,6 +3944,19 @@
         ['obsidian-dark', '黑曜石（深色）'],
         ['claude', 'Claude 暖灰（浅色）'],
         ['claude-dark', 'Claude 暖灰（深色）'],
+        ['nord', 'Nord 极光（浅色）'],
+        ['nord-dark', 'Nord 极光（深色）'],
+        ['catppuccin', 'Catppuccin（浅色）'],
+        ['catppuccin-dark', 'Catppuccin（深色）'],
+        ['rosepine', 'Rosé Pine（浅色）'],
+        ['rosepine-dark', 'Rosé Pine（深色）'],
+        ['tokyo', 'Tokyo Night（浅色）'],
+        ['tokyo-dark', 'Tokyo Night（深色）'],
+        ['dracula', 'Dracula（浅色）'],
+        ['dracula-dark', 'Dracula（深色）'],
+        ['emerald', 'Emerald 翡翠（浅色）'],
+        ['emerald-dark', 'Emerald 翡翠（深色）'],
+        ['custom', '自定义 8 令牌工作坊'],
         ['host', '跟随宿主'],
       ],
       'zh-TW': [
@@ -3888,6 +3964,19 @@
         ['obsidian-dark', '黑曜石（深色）'],
         ['claude', 'Claude 暖灰（淺色）'],
         ['claude-dark', 'Claude 暖灰（深色）'],
+        ['nord', 'Nord 極光（淺色）'],
+        ['nord-dark', 'Nord 極光（深色）'],
+        ['catppuccin', 'Catppuccin（淺色）'],
+        ['catppuccin-dark', 'Catppuccin（深色）'],
+        ['rosepine', 'Rosé Pine（淺色）'],
+        ['rosepine-dark', 'Rosé Pine（深色）'],
+        ['tokyo', 'Tokyo Night（淺色）'],
+        ['tokyo-dark', 'Tokyo Night（深色）'],
+        ['dracula', 'Dracula（淺色）'],
+        ['dracula-dark', 'Dracula（深色）'],
+        ['emerald', 'Emerald 翡翠（淺色）'],
+        ['emerald-dark', 'Emerald 翡翠（深色）'],
+        ['custom', '自訂 8 令牌工作坊'],
         ['host', '跟隨宿主'],
       ],
       yue: [
@@ -3895,6 +3984,19 @@
         ['obsidian-dark', '黑曜石（深色）'],
         ['claude', 'Claude 暖灰（淺色）'],
         ['claude-dark', 'Claude 暖灰（深色）'],
+        ['nord', 'Nord 極光（淺色）'],
+        ['nord-dark', 'Nord 極光（深色）'],
+        ['catppuccin', 'Catppuccin（淺色）'],
+        ['catppuccin-dark', 'Catppuccin（深色）'],
+        ['rosepine', 'Rosé Pine（淺色）'],
+        ['rosepine-dark', 'Rosé Pine（深色）'],
+        ['tokyo', 'Tokyo Night（淺色）'],
+        ['tokyo-dark', 'Tokyo Night（深色）'],
+        ['dracula', 'Dracula（淺色）'],
+        ['dracula-dark', 'Dracula（深色）'],
+        ['emerald', 'Emerald 翡翠（淺色）'],
+        ['emerald-dark', 'Emerald 翡翠（深色）'],
+        ['custom', '自訂 8 令牌工作坊'],
         ['host', '跟隨宿主'],
       ],
       en: [
@@ -3902,6 +4004,19 @@
         ['obsidian-dark', 'Obsidian (Dark)'],
         ['claude', 'Claude (Light)'],
         ['claude-dark', 'Claude (Dark)'],
+        ['nord', 'Nord (Light)'],
+        ['nord-dark', 'Nord (Dark)'],
+        ['catppuccin', 'Catppuccin (Light)'],
+        ['catppuccin-dark', 'Catppuccin (Dark)'],
+        ['rosepine', 'Rosé Pine (Light)'],
+        ['rosepine-dark', 'Rosé Pine (Dark)'],
+        ['tokyo', 'Tokyo Night (Light)'],
+        ['tokyo-dark', 'Tokyo Night (Dark)'],
+        ['dracula', 'Dracula (Light)'],
+        ['dracula-dark', 'Dracula (Dark)'],
+        ['emerald', 'Emerald (Light)'],
+        ['emerald-dark', 'Emerald (Dark)'],
+        ['custom', 'Custom 8-Token Workshop'],
         ['host', 'Host Native'],
       ],
       ja: [
@@ -3909,6 +4024,19 @@
         ['obsidian-dark', 'Obsidian（ダーク）'],
         ['claude', 'Claude（ライト）'],
         ['claude-dark', 'Claude（ダーク）'],
+        ['nord', 'Nord（ライト）'],
+        ['nord-dark', 'Nord（ダーク）'],
+        ['catppuccin', 'Catppuccin（ライト）'],
+        ['catppuccin-dark', 'Catppuccin（ダーク）'],
+        ['rosepine', 'Rosé Pine（ライト）'],
+        ['rosepine-dark', 'Rosé Pine（ダーク）'],
+        ['tokyo', 'Tokyo Night（ライト）'],
+        ['tokyo-dark', 'Tokyo Night（ダーク）'],
+        ['dracula', 'Dracula（ライト）'],
+        ['dracula-dark', 'Dracula（ダーク）'],
+        ['emerald', 'Emerald（ライト）'],
+        ['emerald-dark', 'Emerald（ダーク）'],
+        ['custom', 'カスタム 8 トークン'],
         ['host', 'ホスト標準'],
       ],
     };
@@ -4173,7 +4301,23 @@
               ['custom', '自定义文案'],
             ],
           ],
-          effortSliderStyle: ['思考强度滑块', '点击模型思考等级时弹出的滑块样式', [['claude', 'Claude Code'], ['chatgpt', 'ChatGPT Codex'], ['off', '关闭（保留原生）']]],
+          effortSliderStyle: ['思考强度滑块', '点击模型思考等级时弹出的滑块样式', [['claude', 'Claude Code'], ['chatgpt', 'ChatGPT Codex'], ['liangwufeng', '梁武峰（光谱性能档）'], ['off', '关闭（保留原生）']]],
+          performanceBackdrop: ['滑块光谱背景', '按需懒加载当前壁纸缩略帧或渐变光晕', [['off', '关闭'], ['card', '卡片背景'], ['page', '页面背景']]],
+          hideOnClose: ['关闭窗口隐藏至后台', '拦截窗口关闭并隐藏（与关闭宿主时退出自动互斥）'],
+          proxyEnabled: ['非 TUN 独立代理', '为 Antigravity 与侧栏注入进程级代理并锁定回环 NO_PROXY'],
+          sidebarFoldEmpty: ['折叠空项目占位', '默认折叠无对话项目的占位行，点击可展开'],
+          compactChatLayout: ['紧凑对话行距', '适度收紧助手回复行高与段落间距，保持字号不变'],
+          wpMode: ['本地动态壁纸模式', '在全局或首页渲染本地视频/图片壁纸（不遮挡内置浏览器）', [['off', '关闭'], ['global', '全局'], ['home', '仅首页']]],
+          rewindPanel: ['双击 Esc 回退面板', '在空输入框双击 Esc 呼出历史轮次与代码 diff 回退条'],
+          undoConfirmMode: ['原生 Undo 确认拦截', '拦截撤销操作时的确认交互模式', [['picker', '选择面板'], ['prompt', '确认弹窗'], ['auto_both', '自动回退代码+对话'], ['auto_chat', '仅回退对话']]],
+          branchSession: ['原生会话分叉按钮', '在每轮 AI 回复底栏挂载分支按钮'],
+          messageEdit: ['用户消息原地编辑', '点击编辑展开内联文本框，Ctrl/Cmd+Enter 回退重发'],
+          stageCollapse: ['阶段步骤自动收纳', '运行中展开，回合结束后自动折叠嵌套工具组'],
+          stagePromptInjection: ['阶段提示词注入（默认关闭 · 约 +100 词开销）', '仅在 stageCollapse 开启时可选附加阶段提示词'],
+          taskProgressCard: ['任务进度浮动卡片', '在对话右上角显示可拖拽进度卡片（关闭时零开销）'],
+          windowUnreadTitle: ['未读窗口标题角标', '后台完成对话或等待审批时在标题前缀 (N) / • (N)'],
+          localTranscriptStats: ['本地轨迹只读统计', '按需只读解析本地 transcript.jsonl（默认关闭，零后台轮询）'],
+          sshRemoteStats: ['SSH 远程轨迹只读统计', '按需只读拉取远程主机轨迹（默认关闭）'],
           effortAccent: ['Claude 推理色阶', 'Claude 模式下按思考等级显示蓝紫渐变色'],
           smoothCaret: ['丝滑打字光标', '打字时让光标平滑跟随滑动，兼容多行与中文输入法'],
           mascot: ['像素小螃蟹 Clawd', '输入框右上角像素小螃蟹，随思考/回复状态实时互动'],
@@ -4359,7 +4503,23 @@
               ['custom', '自訂文案'],
             ],
           ],
-          effortSliderStyle: ['思考強度滑桿', '點擊模型思考等級時彈出的滑桿樣式', [['claude', 'Claude Code'], ['chatgpt', 'ChatGPT Codex'], ['off', '關閉（保留原生）']]],
+          effortSliderStyle: ['思考強度滑桿', '點擊模型思考等級時彈出的滑桿樣式', [['claude', 'Claude Code'], ['chatgpt', 'ChatGPT Codex'], ['liangwufeng', '梁武峰（光譜性能檔）'], ['off', '關閉（保留原生）']]],
+          performanceBackdrop: ['滑桿光譜背景', '按需懶載入目前桌布縮略幀或漸層光暈', [['off', '關閉'], ['card', '卡片背景'], ['page', '頁面背景']]],
+          hideOnClose: ['關閉視窗隱藏至背景', '攔截視窗關閉並隱藏（與關閉宿主時退出自動互斥）'],
+          proxyEnabled: ['非 TUN 獨立代理', '為 Antigravity 與側欄注入行程級代理並鎖定回環 NO_PROXY'],
+          sidebarFoldEmpty: ['折疊空專案佔位', '預設折疊無對話專案的佔位列，點擊可展開'],
+          compactChatLayout: ['緊湊對話行距', '適度收緊助手回覆行高與段落間距，保持字號不變'],
+          wpMode: ['本機動態桌布模式', '於全域或首頁渲染本機影片/圖片桌布', [['off', '關閉'], ['global', '全域'], ['home', '僅首頁']]],
+          rewindPanel: ['雙擊 Esc 回退面板', '於空輸入框雙擊 Esc 呼出歷史輪次與程式碼 diff 回退列'],
+          undoConfirmMode: ['原生 Undo 確認攔截', '攔截撤銷操作時的確認互動模式', [['picker', '選擇面板'], ['prompt', '確認彈窗'], ['auto_both', '自動回退程式碼+對話'], ['auto_chat', '僅回退對話']]],
+          branchSession: ['原生對話分叉按鈕', '於每輪 AI 回覆底列掛載分支按鈕'],
+          messageEdit: ['使用者訊息原地編輯', '點擊編輯展開內聯文字框，Ctrl/Cmd+Enter 回退重發'],
+          stageCollapse: ['階段步驟自動收納', '執行中展開，回合結束後自動折疊巢狀工具組'],
+          stagePromptInjection: ['階段提示詞注入（預設關閉 · 約 +100 詞開銷）', '僅於 stageCollapse 開啟時可選附加階段提示詞'],
+          taskProgressCard: ['任務進度浮動卡片', '於對話右上角顯示可拖曳進度卡片'],
+          windowUnreadTitle: ['未讀視窗標題角標', '背景完成對話或等待審批時於標題前綴 (N) / • (N)'],
+          localTranscriptStats: ['本機軌跡唯讀統計', '按需唯讀解析本機 transcript.jsonl（預設關閉）'],
+          sshRemoteStats: ['SSH 遠端軌跡唯讀統計', '按需唯讀拉取遠端主機軌跡（預設關閉）'],
           effortAccent: ['Claude 推理色階', 'Claude 模式下依思考等級顯示藍紫漸層色'],
           smoothCaret: ['絲滑打字游標', '打字時讓游標平滑跟隨滑動，相容多行與中文輸入法'],
           mascot: ['像素小螃蟹 Clawd', '輸入框右上角像素小螃蟹，隨思考/回覆狀態即時互動'],
@@ -4545,7 +4705,23 @@
               ['custom', '自訂文案'],
             ],
           ],
-          effortSliderStyle: ['思考強度滑桿', '撳模型思考等級時彈出邊款滑桿樣式', [['claude', 'Claude Code'], ['chatgpt', 'ChatGPT Codex'], ['off', '關閉（保留原生）']]],
+          effortSliderStyle: ['思考強度滑桿', '撳模型思考等級時彈出邊款滑桿樣式', [['claude', 'Claude Code'], ['chatgpt', 'ChatGPT Codex'], ['liangwufeng', '梁武峰（光譜性能檔）'], ['off', '關閉（保留原生）']]],
+          performanceBackdrop: ['滑桿光譜背景', '按需懶載入桌布縮略幀或漸變光暈', [['off', '關閉'], ['card', '卡片背景'], ['page', '頁面背景']]],
+          hideOnClose: ['閂視窗隱藏去後台', '攔截閂視窗改為隱藏（同關閉宿主時退出自動互斥）'],
+          proxyEnabled: ['非 TUN 獨立代理', '為 Antigravity 同側欄注入代理並鎖定回環 NO_PROXY'],
+          sidebarFoldEmpty: ['折疊空項目佔位', '預設折疊冇對話項目嘅佔位行，撳一下可展開'],
+          compactChatLayout: ['緊湊對話行距', '收緊助手回覆行高同段落間距，字號唔變'],
+          wpMode: ['本機動態桌布模式', '喺全局或者首頁顯示本機影片/圖片桌布', [['off', '關閉'], ['global', '全局'], ['home', '只限首頁']]],
+          rewindPanel: ['雙擊 Esc 回退面板', '喺空輸入框連撳兩下 Esc 開返歷史輪次同代碼 diff 回退條'],
+          undoConfirmMode: ['原生 Undo 確認攔截', '攔截撤銷時嘅確認模式', [['picker', '選擇面板'], ['prompt', '確認彈窗'], ['auto_both', '自動回退代碼+對話'], ['auto_chat', '只回退對話']]],
+          branchSession: ['原生對話分叉掣', '喺每輪 AI 回覆底欄加分支掣'],
+          messageEdit: ['用戶訊息原地編輯', '撳編輯開內聯輸入框，Ctrl/Cmd+Enter 回退重發'],
+          stageCollapse: ['階段步驟自動收納', '運行時展開，完咗自動折疊工具組'],
+          stagePromptInjection: ['階段提示詞注入（預設關閉 · 約 +100 詞開銷）', '只喺 stageCollapse 開咗先可選附加提示詞'],
+          taskProgressCard: ['任務進度浮動卡', '喺對話右上角顯示進度卡'],
+          windowUnreadTitle: ['未讀視窗標題角標', '後台完成對話或等審批時標題前加 (N) / • (N)'],
+          localTranscriptStats: ['本機軌跡唯讀統計', '按需唯讀解析本機 transcript.jsonl（預設關閉）'],
+          sshRemoteStats: ['SSH 遠端軌跡唯讀統計', '按需唯讀拉取遠端主機軌跡（預設關閉）'],
           effortAccent: ['Claude 推理色階', 'Claude 模式下按思考等級顯示藍紫漸變色'],
           smoothCaret: ['順滑打字光標', '打字時光標順滑跟住滑動，支援多行同中文輸入法'],
           mascot: ['像素小螃蟹 Clawd', '輸入框右上角像素小螃蟹，隨思考/回覆狀態互動'],
@@ -4731,7 +4907,23 @@
               ['custom', 'Custom Prompt'],
             ],
           ],
-          effortSliderStyle: ['Thinking Effort Slider', 'Slider style shown when clicking the model effort level', [['claude', 'Claude Code'], ['chatgpt', 'ChatGPT Codex'], ['off', 'Off (native)']]],
+          effortSliderStyle: ['Thinking Effort Slider', 'Slider style shown when clicking the model effort level', [['claude', 'Claude Code'], ['chatgpt', 'ChatGPT Codex'], ['liangwufeng', 'Spectrum Gauge (Liangwufeng)'], ['off', 'Off (native)']]],
+          performanceBackdrop: ['Slider Spectrum Backdrop', 'Lazy-loaded wallpaper thumbnail or gradient aura behind slider', [['off', 'Off'], ['card', 'Card'], ['page', 'Page']]],
+          hideOnClose: ['Hide Window on Close', 'Hide window to background instead of quitting (mutually exclusive with exitOnHostClose)'],
+          proxyEnabled: ['Non-TUN Standalone Proxy', 'Inject process-level proxy with locked loopback NO_PROXY'],
+          sidebarFoldEmpty: ['Fold Empty Projects', 'Collapse empty project placeholders in sidebar until peeked'],
+          compactChatLayout: ['Compact Chat Spacing', 'Tighten assistant response line-height & margins without changing font size'],
+          wpMode: ['Local Live Wallpaper', 'Render local video/image wallpaper globally or on home view', [['off', 'Off'], ['global', 'Global'], ['home', 'Home Only']]],
+          rewindPanel: ['Double-Esc Rewind Panel', 'Press Esc twice in empty composer to rewind turns & preview diffs'],
+          undoConfirmMode: ['Native Undo Interceptor', 'Confirmation behavior when intercepting Undo', [['picker', 'Picker'], ['prompt', 'Prompt'], ['auto_both', 'Auto Code + Chat'], ['auto_chat', 'Auto Chat Only']]],
+          branchSession: ['Branch Conversation', 'Add fork button on each AI response action bar'],
+          messageEdit: ['Inline Message Edit', 'Edit user messages inline and Ctrl/Cmd+Enter to rewind & resend'],
+          stageCollapse: ['Auto-Collapse Stages', 'Keep stages expanded while running, collapse nested tools on completion'],
+          stagePromptInjection: ['Stage Prompt Injection (Off by default · ~100 words overhead)', 'Optional system prompt hint when stageCollapse is enabled'],
+          taskProgressCard: ['Task Progress Card', 'Optional floating progress card (zero overhead when off)'],
+          windowUnreadTitle: ['Unread Window Title Badge', 'Prefix document title with (N) or • (N) for background completions'],
+          localTranscriptStats: ['Local Read-Only Transcript Stats', 'On-demand read-only local transcript.jsonl stats (off by default)'],
+          sshRemoteStats: ['SSH Read-Only Transcript Stats', 'On-demand read-only remote SSH transcript stats (off by default)'],
           effortAccent: ['Claude Effort Gradient', 'Color Claude slider & dot matrix with blue-violet gradient by level'],
           smoothCaret: ['Smooth Typing Caret', 'Glide the typing caret smoothly (multiline & IME friendly)'],
           mascot: ['Pixel Crab Clawd', 'Pixel crab on top-right of input reacting to thinking & replies'],
@@ -4917,7 +5109,23 @@
               ['custom', 'カスタム'],
             ],
           ],
-          effortSliderStyle: ['推論強度スライダー', '推論レベルをクリックした際に開くスライダー形式', [['claude', 'Claude Code'], ['chatgpt', 'ChatGPT Codex'], ['off', 'オフ（標準）']]],
+          effortSliderStyle: ['推論強度スライダー', '推論レベルをクリックした際に開くスライダー形式', [['claude', 'Claude Code'], ['chatgpt', 'ChatGPT Codex'], ['liangwufeng', 'スペクトラム計（Liangwufeng）'], ['off', 'オフ（標準）']]],
+          performanceBackdrop: ['スライダー背景演出', '必要に応じて壁紙サムネイルやグラデーションを表示', [['off', 'オフ'], ['card', 'カード'], ['page', 'ページ']]],
+          hideOnClose: ['閉じるときにバックグラウンド隠蔽', '終了せず非表示化（exitOnHostClose と自動排他）'],
+          proxyEnabled: ['非 TUN 独立プロキシ', 'ループバック NO_PROXY を保護しつつプロキシを適用'],
+          sidebarFoldEmpty: ['空プロジェクトを折りたたむ', '会話のないプロジェクトのプレースホルダーを折りたたみます'],
+          compactChatLayout: ['コンパクト会話レイアウト', 'フォントサイズを変えずに行間と段落余白を引き締めます'],
+          wpMode: ['ローカル動的壁紙', '動画・画像壁紙を全体またはホーム画面に表示', [['off', 'オフ'], ['global', '全体'], ['home', 'ホームのみ']]],
+          rewindPanel: ['Esc 2回押しリワインド', '空の入力欄で Esc を2回押して履歴・差分リワインドを表示'],
+          undoConfirmMode: ['Undo 確認インターセプト', 'Undo 操作時の確認動作を選択', [['picker', 'ピッカー'], ['prompt', '確認ダイアログ'], ['auto_both', 'コード+会話自動'], ['auto_chat', '会話のみ自動']]],
+          branchSession: ['会話分岐ボタン', '各 AI 応答の操作バーに分岐ボタンを追加'],
+          messageEdit: ['メッセージのインライン編集', 'ユーザー発言をその場で編集し Ctrl/Cmd+Enter で再送信'],
+          stageCollapse: ['ステージ自動折りたたみ', '実行中は展開し、完了後にネストツールを自動で折りたたみ'],
+          stagePromptInjection: ['ステージ指示注入（既定オフ・約100語コスト）', 'stageCollapse 有効時のみ任意でシステム指示を追加'],
+          taskProgressCard: ['タスク進捗カード', 'フローティング進捗カードを表示（オフ時はゼロ負荷）'],
+          windowUnreadTitle: ['未読ウィンドウタイトルバッジ', 'バックグラウンド完了や承認待ち時に (N) / • (N) を表示'],
+          localTranscriptStats: ['ローカル履歴の読み取り専用統計', 'オンデマンドで transcript.jsonl を解析（既定オフ）'],
+          sshRemoteStats: ['SSH リモート履歴統計', 'オンデマンドで SSH 経由の履歴を取得（既定オフ）'],
           effortAccent: ['Claude 推論カラー', 'Claude モードで推論レベルに応じた青紫グラデを表示'],
           smoothCaret: ['スムーズカーソル', '入力時にカーソルを滑らかに追従（複数行・日本語入力対応）'],
           mascot: ['ピクセルカニ Clawd', '入力欄右上のカニが思考・応答状態に合わせて反応'],
@@ -5026,25 +5234,25 @@
         id: 'basics',
         iconKey: 'basics',
         titleKey: 'grpBasics',
-        keys: ['pinRightPane', 'palette', 'homeLayout'],
+        keys: ['pinRightPane', 'palette', 'homeLayout', 'hideOnClose', 'proxyEnabled'],
       },
       {
         id: 'appearance',
         iconKey: 'appearance',
         titleKey: 'grpAppearance',
-        keys: ['glassEffect', 'composerRestyle', 'stepTimelineStyle', 'sidebarRestyle', 'sidebarCompact', 'placeholderStyle', 'logoInk', 'periodicSelector', 'effortSliderStyle', 'effortAccent'],
+        keys: ['glassEffect', 'composerRestyle', 'stepTimelineStyle', 'sidebarRestyle', 'sidebarCompact', 'sidebarFoldEmpty', 'compactChatLayout', 'wpMode', 'placeholderStyle', 'logoInk', 'periodicSelector', 'effortSliderStyle', 'effortAccent'],
       },
       {
         id: 'motion',
         iconKey: 'motion',
         titleKey: 'grpMotion',
-        keys: ['mascot', 'smoothCaret', 'homeRipple', 'geminiLoader'],
+        keys: ['mascot', 'smoothCaret', 'homeRipple', 'geminiLoader', 'performanceBackdrop'],
       },
       {
         id: 'efficiency',
         iconKey: 'efficiency',
         titleKey: 'grpEfficiency',
-        keys: ['orchestratorSwitch', 'toolbarPluginPin', 'fileLinkContextMenu', 'workedForSummary', 'quotaAutoRetry', 'compactEnhance', 'compactPreset'],
+        keys: ['orchestratorSwitch', 'toolbarPluginPin', 'fileLinkContextMenu', 'workedForSummary', 'quotaAutoRetry', 'compactEnhance', 'compactPreset', 'rewindPanel', 'undoConfirmMode', 'branchSession', 'messageEdit', 'stageCollapse', 'stagePromptInjection', 'taskProgressCard', 'windowUnreadTitle'],
       },
       {
         id: 'translation',
@@ -5056,7 +5264,7 @@
         id: 'telemetry',
         iconKey: 'telemetry',
         titleKey: 'grpTelemetry',
-        keys: ['usageStatsEnabled', 'inlineStats', 'ringMode', 'nativeContextRing', 'turnBadges', 'hudTopBar', 'hudTopBarMode', 'hudBottomBar', 'hudRimProgress'],
+        keys: ['usageStatsEnabled', 'inlineStats', 'ringMode', 'nativeContextRing', 'turnBadges', 'hudTopBar', 'hudTopBarMode', 'hudBottomBar', 'hudRimProgress', 'localTranscriptStats', 'sshRemoteStats'],
       },
       {
         id: 'labs',
@@ -5502,11 +5710,11 @@
     let lastHostThemeBg = '';
 
     function isExplicitDarkPalette(palette) {
-      return palette === 'claude-dark' || palette === 'obsidian-dark';
+      return typeof palette === 'string' && palette.endsWith('-dark');
     }
 
     function isExplicitLightPalette(palette) {
-      return palette === 'claude' || palette === 'obsidian';
+      return ['claude', 'obsidian', 'nord', 'catppuccin', 'rosepine', 'tokyo', 'dracula', 'emerald'].includes(palette);
     }
 
     function syncHostThemeAttr(overrideBg) {
@@ -8112,7 +8320,176 @@
     document.getElementById('btn-reset-i18n-pack').addEventListener('click', () => triggerResetI18nPack());
     document.getElementById('btn-reinject').addEventListener('click', () => postAction('/api/reinject', 'btnReinject'));
     document.getElementById('btn-remove').addEventListener('click', () => postAction('/api/remove', 'btnRemove'));
-    document.getElementById('btn-reset').addEventListener('click', () => postAction('/api/reset', 'btnReset'));
+    // Two-step confirmation for #btn-reset (3.5s window -> /api/config/reset, preserves notify.json & wallpapers)
+    let resetArmedUntil = 0;
+    let resetArmTimer = null;
+    document.getElementById('btn-reset').addEventListener('click', async () => {
+      const btn = document.getElementById('btn-reset');
+      const now = Date.now();
+      if (now < resetArmedUntil) {
+        resetArmedUntil = 0;
+        clearTimeout(resetArmTimer);
+        btn.classList.remove('is-pulse-highlight');
+        await postAction('/api/config/reset', 'btnReset');
+        return;
+      }
+      resetArmedUntil = now + 3500;
+      const origLabel = btn.textContent;
+      btn.textContent = '再次点击确认全量恢复默认 (3.5s)';
+      btn.classList.add('is-pulse-highlight');
+      clearTimeout(resetArmTimer);
+      resetArmTimer = setTimeout(() => {
+        resetArmedUntil = 0;
+        btn.classList.remove('is-pulse-highlight');
+        btn.textContent = origLabel;
+      }, 3500);
+    });
+
+    // Wire v3.0 Interactive Cards: Non-TUN Proxy, 8-Token Workshop, Local Wallpaper Library, Optional Telemetry, Pulse
+    (function initV3StudioCards() {
+      const tokenKeys = ['accent', 'canvas', 'sidebar', 'composer', 'bubble', 'fg', 'mutedFg', 'border'];
+      const tokenGrid = document.getElementById('custom-theme-tokens-grid');
+      if (tokenGrid) {
+        for (const tk of tokenKeys) {
+          const row = document.createElement('label');
+          row.style.cssText = 'display:flex;align-items:center;gap:6px;';
+          row.innerHTML = `<span style="width:62px;">${tk}</span><input type="color" data-ct-color="${tk}" value="#d97757" /><input type="text" data-ct-hex="${tk}" placeholder="#RRGGBB" maxlength="7" style="width:74px;padding:2px 4px;border-radius:4px;" />`;
+          const colInp = row.querySelector(`[data-ct-color="${tk}"]`);
+          const hexInp = row.querySelector(`[data-ct-hex="${tk}"]`);
+          colInp.addEventListener('input', () => { hexInp.value = colInp.value; });
+          hexInp.addEventListener('input', () => {
+            if (/^#[0-9a-fA-F]{6}$/.test(hexInp.value.trim())) colInp.value = hexInp.value.trim();
+          });
+          tokenGrid.appendChild(row);
+        }
+      }
+
+      document.getElementById('btn-custom-theme-save')?.addEventListener('click', async () => {
+        const mode = document.getElementById('sel-custom-theme-mode')?.value || 'auto';
+        const customTheme = { mode };
+        for (const tk of tokenKeys) {
+          const v = document.querySelector(`[data-ct-hex="${tk}"]`)?.value?.trim() || '';
+          if (/^#[0-9a-fA-F]{6}$/.test(v)) customTheme[tk] = v.toLowerCase();
+        }
+        await apiFetch('/api/config', { body: JSON.stringify({ updates: { palette: 'custom', customTheme } }) });
+        await refreshStatus();
+      });
+
+      document.getElementById('btn-proxy-save')?.addEventListener('click', async () => {
+        const proxyUrl = document.getElementById('inp-proxy-url')?.value?.trim() || '';
+        const proxyBypass = document.getElementById('inp-proxy-bypass')?.value?.trim() || 'localhost,127.0.0.1,::1';
+        const proxyForceHttp1 = Boolean(document.getElementById('chk-proxy-http1')?.checked);
+        await apiFetch('/api/config', { body: JSON.stringify({ updates: { proxyUrl, proxyBypass, proxyForceHttp1 } }) });
+        const stRes = await apiFetch('/api/proxy/status').then((r) => r.json()).catch(() => null);
+        const banner = document.getElementById('proxy-coldstart-banner');
+        if (banner && stRes?.coldStartMismatch) banner.style.display = 'block';
+      });
+      document.getElementById('btn-proxy-test')?.addEventListener('click', async () => {
+        const proxyUrl = document.getElementById('inp-proxy-url')?.value?.trim() || '';
+        const msg = document.getElementById('proxy-status-msg');
+        if (msg) msg.textContent = '正在探测代理连通性…';
+        const res = await apiFetch('/api/proxy/test', { body: JSON.stringify({ proxyUrl }) }).then((r) => r.json()).catch((e) => ({ ok: false, error: String(e) }));
+        if (msg) msg.textContent = res.ok ? `连通成功 (${res.latencyMs}ms · ${res.host}:${res.port})` : `连接失败: ${res.error || 'unknown'}`;
+      });
+      document.getElementById('btn-proxy-relaunch')?.addEventListener('click', () => postAction('/api/relaunch', 'btnRelaunch'));
+
+      async function refreshWallpapers() {
+        const listEl = document.getElementById('wp-library-list');
+        if (!listEl) return;
+        const res = await apiFetch('/api/wallpaper/list').then((r) => r.json()).catch(() => ({ items: [] }));
+        listEl.textContent = '';
+        for (const item of (res.items || [])) {
+          const row = document.createElement('div');
+          row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:6px;';
+          const lbl = document.createElement('span');
+          lbl.textContent = `${item.name} (${(item.size / (1024 * 1024)).toFixed(1)}MB)`;
+          const useBtn = document.createElement('button');
+          useBtn.type = 'button';
+          useBtn.className = 'update-pill-btn';
+          useBtn.textContent = '启用';
+          useBtn.addEventListener('click', async () => {
+            await apiFetch('/api/config', { body: JSON.stringify({ updates: { wpFile: item.name, wpMode: currentConfig?.wpMode === 'off' ? 'global' : (currentConfig?.wpMode || 'global') } }) });
+            await refreshStatus();
+          });
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'update-pill-btn';
+          delBtn.textContent = '删除';
+          delBtn.addEventListener('click', async () => {
+            await apiFetch('/api/wallpaper/delete', { body: JSON.stringify({ fileName: item.name }) });
+            await refreshWallpapers();
+          });
+          row.append(lbl, useBtn, delBtn);
+          listEl.appendChild(row);
+        }
+      }
+
+      document.getElementById('inp-wp-file')?.addEventListener('change', async (ev) => {
+        const file = ev.target?.files?.[0];
+        if (!file) return;
+        const prog = document.getElementById('wp-upload-progress');
+        const chunkBytes = 512 * 1024;
+        const buf = new Uint8Array(await file.arrayBuffer());
+        for (let offset = 0; offset < buf.length; offset += chunkBytes) {
+          const slice = buf.subarray(offset, Math.min(buf.length, offset + chunkBytes));
+          let bin = '';
+          for (let i = 0; i < slice.length; i += 1) bin += String.fromCharCode(slice[i]);
+          const done = offset + slice.length >= buf.length;
+          if (prog) prog.textContent = `上传中 ${Math.min(100, Math.round(((offset + slice.length) / buf.length) * 100))}%`;
+          await apiFetch('/api/wallpaper/upload-chunk', {
+            body: JSON.stringify({ fileName: file.name, offset, totalSize: buf.length, chunkBase64: btoa(bin), done }),
+          });
+        }
+        if (prog) prog.textContent = `上传完成: ${file.name}`;
+        await refreshWallpapers();
+      });
+
+      document.getElementById('btn-wp-import')?.addEventListener('click', async () => {
+        const sourcePath = document.getElementById('inp-wp-local-path')?.value?.trim() || '';
+        if (!sourcePath) return;
+        const prog = document.getElementById('wp-upload-progress');
+        const res = await apiFetch('/api/wallpaper/import-path', { body: JSON.stringify({ sourcePath }) }).then((r) => r.json()).catch((e) => ({ ok: false, error: String(e) }));
+        if (prog) prog.textContent = res.ok ? `已导入: ${res.name}` : `导入失败: ${res.error || 'unknown'}`;
+        await refreshWallpapers();
+      });
+
+      for (const [id, key] of [
+        ['rng-wp-opacity', 'wpOpacity'],
+        ['rng-wp-blur', 'wpBlur'],
+        ['rng-wp-dim', 'wpDim'],
+        ['rng-wp-surface', 'wpSurfaceAlpha'],
+        ['rng-wp-ripple', 'wpRippleOpacity'],
+        ['rng-wp-rate', 'wpRate'],
+      ]) {
+        document.getElementById(id)?.addEventListener('change', (ev) => {
+          saveOne(key, Number(ev.target.value));
+        });
+      }
+
+      document.getElementById('btn-tel-local')?.addEventListener('click', async () => {
+        const out = document.getElementById('tel-extra-output');
+        const res = await apiFetch('/api/telemetry/local').then((r) => r.json()).catch((e) => ({ ok: false, error: String(e) }));
+        if (out) out.textContent = JSON.stringify(res, null, 2);
+      });
+      document.getElementById('btn-tel-ssh')?.addEventListener('click', async () => {
+        const out = document.getElementById('tel-extra-output');
+        const sshHost = document.getElementById('inp-ssh-host')?.value?.trim() || '';
+        const res = await apiFetch('/api/telemetry/ssh-fetch', { body: JSON.stringify({ sshHost }) }).then((r) => r.json()).catch((e) => ({ ok: false, error: String(e) }));
+        if (out) out.textContent = JSON.stringify(res, null, 2);
+      });
+
+      window.addEventListener('message', (ev) => {
+        if (ev?.data?.type === 'ag-cs-studio-pulse') {
+          const target = document.getElementById('studio-custom-theme-card') || document.getElementById('studio-wallpaper-card');
+          if (target) {
+            target.classList.remove('is-pulse-highlight');
+            void target.offsetWidth;
+            target.classList.add('is-pulse-highlight');
+            target.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+          }
+        }
+      });
+    })();
     document.getElementById('btn-refresh').addEventListener('click', refreshStatus);
 
     // ── Live Activity & Custom Scripts ──

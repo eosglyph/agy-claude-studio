@@ -181,7 +181,9 @@ function stageTempRuntimeDir() {
     ...cdp.RUNTIME_PARTS,
   ];
   for (const f of srcFiles) {
-    fs.copyFileSync(path.join(ROOT_DIR, 'src', f), path.join(srcDir, f));
+    const dst = path.join(srcDir, f);
+    fs.mkdirSync(path.dirname(dst), { recursive: true });
+    fs.copyFileSync(path.join(ROOT_DIR, 'src', f), dst);
   }
   return dir;
 }

@@ -224,15 +224,23 @@ async function relaunchDesktopHost() {
   return lifecycle.triggerDesktopHostRelaunch({
     stalePortFiles: cdp.resolvePortCandidates(),
     tempDir: cdp.STATE_DIR,
+    config: cdp.readConfig(),
   });
 }
 
 async function applyConfigUpdate(data) {
   const updates = data && typeof data.updates === 'object' && data.updates !== null
-    ? data.updates
+    ? { ...data.updates }
     : data && typeof data.key === 'string'
     ? { [data.key]: data.value }
     : {};
+
+  // Mutual exclusion guard for hideOnClose & exitOnHostClose
+  if (updates.hideOnClose === true) {
+    updates.exitOnHostClose = false;
+  } else if (updates.exitOnHostClose === true) {
+    updates.hideOnClose = false;
+  }
 
   const applied = [];
   const rejected = [];
@@ -1120,7 +1128,12 @@ async function performArchiveSelfUpdate({
 
     writeFileSync(archivePath, buf);
     mkdirSync(extractDir, { recursive: true });
-    execFn('tar', ['-xzf', archivePath, '-C', extractDir], { env: buildSafeChildEnv(), encoding: 'utf8', timeout: timeoutMs });
+    if (buf.length >= 4 && buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 0x03 && buf[3] === 0x04) {
+      const updaterMod = await import('../../src/updater.mjs');
+      updaterMod.extractZipBufferSafe(buf, extractDir);
+    } else {
+      execFn('tar', ['-xzf', archivePath, '-C', extractDir], { env: buildSafeChildEnv(), encoding: 'utf8', timeout: timeoutMs });
+    }
 
     const sourceRoot = findExtractedStudioRoot(extractDir);
     if (!sourceRoot) {
@@ -3651,7 +3664,61 @@ function registerStudioApis(app, ResponseClass = globalThis.Response) {
   const api = (route, handler) => app.api(route, handler, 'POST');
   api('/api/status', async () => getStudioStatus());
   api('/api/config', async (data) => applyConfigUpdate(data));
+  api('/api/config/reset', async () => resetStudioConfig());
   api('/api/reset', async () => resetStudioConfig());
+  api('/api/wallpaper/list', async () => {
+    const wpStore = await import('../../src/wallpaper-store.mjs');
+    const dir = wpStore.getDefaultWallpaperDir(cdp.PLUGIN_DATA_DIR || '');
+    return { ok: true, items: wpStore.listWallpapers(dir) };
+  });
+  api('/api/wallpaper/upload-chunk', async (data) => {
+    const wpStore = await import('../../src/wallpaper-store.mjs');
+    const dir = wpStore.getDefaultWallpaperDir(cdp.PLUGIN_DATA_DIR || '');
+    return wpStore.uploadWallpaperChunk({ ...(data || {}), dir });
+  });
+  api('/api/wallpaper/import-path', async (data) => {
+    const wpStore = await import('../../src/wallpaper-store.mjs');
+    const dir = wpStore.getDefaultWallpaperDir(cdp.PLUGIN_DATA_DIR || '');
+    return wpStore.importWallpaperFromPath({ ...(data || {}), dir });
+  });
+  api('/api/wallpaper/delete', async (data) => {
+    const wpStore = await import('../../src/wallpaper-store.mjs');
+    const dir = wpStore.getDefaultWallpaperDir(cdp.PLUGIN_DATA_DIR || '');
+    return wpStore.deleteWallpaper(data?.fileName || data?.name || '', dir);
+  });
+  api('/api/proxy/status', async () => {
+    const proxyMod = await import('../../src/proxy.mjs');
+    return { ok: true, ...proxyMod.detectHostProxyRuntime({ config: cdp.readConfig() }) };
+  });
+  api('/api/proxy/test', async (data) => {
+    const proxyMod = await import('../../src/proxy.mjs');
+    const url = data?.proxyUrl || cdp.readConfig().proxyUrl || '';
+    return proxyMod.testProxyConnectivity(url);
+  });
+  api('/api/telemetry/local', async () => {
+    const cfg = cdp.readConfig();
+    if (!cfg.localTranscriptStats) return { ok: false, disabled: true, error: 'localTranscriptStats is disabled' };
+    const telMod = await import('../../src/telemetry-db.mjs');
+    return telMod.collectLocalTranscriptStats();
+  });
+  api('/api/telemetry/ssh-hosts', async () => {
+    const sshMod = await import('../../src/ssh-remote.mjs');
+    return { ok: true, hosts: sshMod.listConfiguredSshHosts() };
+  });
+  api('/api/telemetry/ssh-fetch', async (data) => {
+    const cfg = cdp.readConfig();
+    if (!cfg.sshRemoteStats) return { ok: false, disabled: true, error: 'sshRemoteStats is disabled' };
+    const sshMod = await import('../../src/ssh-remote.mjs');
+    return sshMod.fetchRemoteSshTranscriptStats(data?.sshHost || cfg.sshHost || '');
+  });
+  api('/api/studio/pulse', async (data) => {
+    return {
+      ok: true,
+      tab: String(data?.tab || 'appearance'),
+      section: String(data?.section || 'theme'),
+      pulsedAt: Date.now(),
+    };
+  });
   api('/api/reinject', async () => {
     const res = await injectOnce({ log: () => {} });
     return { ok: true, ...res };
