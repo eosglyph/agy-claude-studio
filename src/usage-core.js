@@ -287,9 +287,26 @@
     return Boolean(meta.parentConversationId) || Number(meta.nestingDepth || 0) > 0;
   }
 
+  function getForkParentId(summary, cascadeId = '') {
+    if (!summary || typeof summary !== 'object') return '';
+    const meta = summary.trajectoryMetadata || {};
+    if (meta.isBattleModeFork === true) return '';
+    const raw =
+      typeof summary.forkParentConversationId === 'string' && summary.forkParentConversationId.trim()
+        ? summary.forkParentConversationId.trim()
+        : typeof meta.forkParentConversationId === 'string' && meta.forkParentConversationId.trim()
+        ? meta.forkParentConversationId.trim()
+        : '';
+    if (!raw) return '';
+    const selfId = String(cascadeId || '').trim();
+    return selfId && raw === selfId ? '' : raw;
+  }
+
   // Extract a compact, JSON-serializable per-conversation usage record for caching.
   function analyzeTrajectoryForUsage(trajObj, summaryObj, cascadeId) {
     const t = unwrapTrajectoryInput(trajObj);
+    const effectiveCascadeId = String(cascadeId || t.cascadeId || '');
+    const forkParentId = getForkParentId(summaryObj, effectiveCascadeId);
     const steps = Array.isArray(t.steps) ? t.steps : [];
     const gmList = Array.isArray(t.generatorMetadata) ? t.generatorMetadata : [];
     const stepOffset = Number.isInteger(t.stepOffset) && t.stepOffset > 0 ? t.stepOffset : 0;
@@ -313,7 +330,9 @@
     const createdMs = tsToMs(summaryObj?.createdTime) || tsToMs(t?.metadata?.createdAt) || 0;
     const lastMs = tsToMs(summaryObj?.lastModifiedTime) || 0;
     const fallbackMs = lastMs || createdMs || 0;
+    const hasForkOwnSplit = Boolean(forkParentId && createdMs > 0 && stepTime.size > 0);
     const canInterpolateGm =
+      !forkParentId &&
       steps.length === 0 &&
       gmList.length > 1 &&
       createdMs > 0 &&
@@ -321,26 +340,18 @@
       lastMs - createdMs <= 365 * 86400000;
 
     const days = {}; // YYYY-MM-DD -> { calls, input, output, cacheRead, cacheWrite, total, hours: number[24], models: { [id]: { input, output, cacheRead, cacheWrite, total, calls } } }
+    const ownDays = {};
     let calls = 0;
+    let ownCalls = 0;
     const coveredStepIndices = new Set();
 
-    function addUsageSample(u, ts, modelId) {
-      if (!u) return;
-      const input = Number(u.inputTokens || 0);
-      const cacheRead = Number(u.cacheReadTokens || 0);
-      const cacheWrite = Number(u.cacheWriteTokens || 0);
-      const output = Number(u.outputTokens || 0);
-      const total = input + cacheRead + cacheWrite + output;
-      if (total <= 0 && input === 0 && output === 0) return;
-
-      calls += 1;
+    function addBucketSample(targetDays, input, output, cacheRead, cacheWrite, total, ts, modelId) {
       if (!ts) return;
-
       const d = new Date(ts);
       const dayKey = homeDayKey(d);
       const hour = d.getHours();
 
-      let day = days[dayKey];
+      let day = targetDays[dayKey];
       if (!day) {
         day = {
           calls: 0,
@@ -352,7 +363,7 @@
           hours: new Array(24).fill(0),
           models: {},
         };
-        days[dayKey] = day;
+        targetDays[dayKey] = day;
       }
       day.calls += 1;
       day.input += input;
@@ -376,6 +387,23 @@
       mod.calls += 1;
     }
 
+    function addUsageSample(u, ts, modelId, stepTs = 0) {
+      if (!u) return;
+      const input = Number(u.inputTokens || 0);
+      const cacheRead = Number(u.cacheReadTokens || 0);
+      const cacheWrite = Number(u.cacheWriteTokens || 0);
+      const output = Number(u.outputTokens || 0);
+      const total = input + cacheRead + cacheWrite + output;
+      if (total <= 0 && input === 0 && output === 0) return;
+
+      calls += 1;
+      addBucketSample(days, input, output, cacheRead, cacheWrite, total, ts, modelId);
+      if (hasForkOwnSplit && stepTs >= createdMs) {
+        ownCalls += 1;
+        addBucketSample(ownDays, input, output, cacheRead, cacheWrite, total, stepTs, modelId);
+      }
+    }
+
     let gmWithUsageCount = 0;
     let gmWithoutStepIndicesCount = 0;
     for (let i = 0; i < gmList.length; i++) {
@@ -392,20 +420,18 @@
           gmWithoutStepIndicesCount += 1;
         }
       }
-      let ts = 0;
+      let stepTs = 0;
       for (let k = 0; k < sIndices.length; k++) {
         const hit = stepTimeByRealIdx.get(sIndices[k]) || stepTime.get(sIndices[k]);
         if (hit) {
-          ts = hit;
+          stepTs = hit;
           break;
         }
       }
-      if (!ts) {
-        ts = canInterpolateGm
-          ? Math.round(createdMs + ((lastMs - createdMs) * i) / (gmList.length - 1))
-          : fallbackMs;
-      }
-      addUsageSample(u, ts, cleanModelName(val, null, gmList[i]));
+      const ts = stepTs || (canInterpolateGm
+        ? Math.round(createdMs + ((lastMs - createdMs) * i) / (gmList.length - 1))
+        : fallbackMs);
+      addUsageSample(u, ts, cleanModelName(val, null, gmList[i]), stepTs);
     }
 
     if (gmWithUsageCount === 0 || gmWithoutStepIndicesCount === 0) {
@@ -421,14 +447,15 @@
           Number(mu.inputTokens || 0) + Number(mu.cacheReadTokens || 0) + Number(mu.cacheWriteTokens || 0) > 0;
         const isCompletedStep = st.status !== 1 && st.status !== 2;
         if (!hasPrompt && !isCompletedStep) continue;
-        const ts = stepTime.get(i) || fallbackMs;
-        addUsageSample(mu, ts, cleanModelName(mu, md, gmByStepIdx.get(realIdx)));
+        const stepTs = stepTime.get(i) || 0;
+        const ts = stepTs || fallbackMs;
+        addUsageSample(mu, ts, cleanModelName(mu, md, gmByStepIdx.get(realIdx)), stepTs);
       }
     }
 
     const summaryStepCount = summaryObj?.stepCount !== undefined ? Number(summaryObj.stepCount || 0) : totalStepsLength;
-    return {
-      cascadeId: String(cascadeId || t.cascadeId || ''),
+    const record = {
+      cascadeId: effectiveCascadeId,
       stepCount: summaryStepCount > 0 ? summaryStepCount : totalStepsLength,
       summaryStepCount,
       lastModifiedSec: Math.floor(tsSec(summaryObj?.lastModifiedTime)),
@@ -436,6 +463,14 @@
       calls,
       days,
     };
+    if (forkParentId) {
+      record.forkParentId = forkParentId;
+      if (hasForkOwnSplit) {
+        record.ownCalls = ownCalls;
+        record.ownDays = ownDays;
+      }
+    }
+    return record;
   }
 
   function homeHeatGrid(dayTotalsMap, nowDate) {
@@ -474,14 +509,36 @@
     const allDayTotals = {}; // full calendar day -> tokens (heat grid shows 26 weeks always)
     const allDayModels = {}; // full calendar day -> { modelId: tokens } (chart shows 30d/7d)
 
+    // Deduplicate inherited parent calls on forked conversations when the parent (or an
+    // earlier sibling fork) is already present in the rollup.
+    const presentIds = new Set();
     for (let i = 0; i < list.length; i++) {
       const rec = list[i];
       if (!rec || !rec.days) continue;
+      const id = typeof rec.cascadeId === 'string' ? rec.cascadeId.trim() : '';
+      if (id && (Number(rec.calls || 0) > 0 || Object.keys(rec.days).length > 0)) {
+        presentIds.add(id);
+      }
+    }
+    const coveredMissingParents = new Set();
+
+    for (let i = 0; i < list.length; i++) {
+      const rec = list[i];
+      if (!rec || !rec.days) continue;
+      let recDays = rec.days;
+      const forkParentId = typeof rec.forkParentId === 'string' ? rec.forkParentId.trim() : '';
+      if (forkParentId && rec.ownDays && typeof rec.ownDays === 'object') {
+        if (presentIds.has(forkParentId) || coveredMissingParents.has(forkParentId)) {
+          recDays = rec.ownDays;
+        } else {
+          coveredMissingParents.add(forkParentId);
+        }
+      }
       let countedSessionInRange = false;
-      const dayKeys = Object.keys(rec.days);
+      const dayKeys = Object.keys(recDays);
       for (let d = 0; d < dayKeys.length; d++) {
         const dk = dayKeys[d];
-        const day = rec.days[dk];
+        const day = recDays[dk];
         if (!day) continue;
         const dTotal = Number(day.total || 0);
         allDayTotals[dk] = (allDayTotals[dk] || 0) + dTotal;
@@ -2811,6 +2868,7 @@
     homeShortDateFormat,
     homeShortDate,
     isSubagentSummary,
+    getForkParentId,
     normalizeAgentStateToTrajectory,
     analyzeTrajectoryForUsage,
     homeHeatGrid,
