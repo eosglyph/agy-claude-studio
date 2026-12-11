@@ -1027,6 +1027,8 @@
     void refreshStatus();
     void checkUpdateSilently();
     void loadNotifyConfig();
+    void updateSmartRenameConfig();
+    installSmartRenameReceiver(window, document);
     void loadAiTranslateConfig({ silent: true });
     void loadScripts();
     function isStudioFrameVisible() {

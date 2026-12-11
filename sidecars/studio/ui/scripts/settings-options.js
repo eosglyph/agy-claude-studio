@@ -135,6 +135,7 @@
           cfg.conversationFork !== false,
           cfg.quotaAutoRetry !== false,
           cfg.compactEnhance !== false,
+          cfg.smartRenameMenu !== false || smartRenameState.autoMode !== 'off',
         ];
         const on = flags.filter(Boolean).length;
         return { text: t.activeRatioBadge(on, flags.length), cls: '' };

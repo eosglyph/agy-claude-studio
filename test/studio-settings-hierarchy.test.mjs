@@ -196,13 +196,13 @@ function createStudioSettingsHarness(initialCfg = {}) {
   assert.ok(postActionIdx > 0);
   vm.runInContext(
     [
-      ...['localization.js', 'settings-state.js', 'tabs.js', 'theme.js', 'settings-options.js', 'settings-form.js']
+      ...['localization.js', 'settings-state.js', 'tabs.js', 'theme.js', 'smart-rename.js', 'settings-options.js', 'settings-form.js']
         .map((f) => readUiFile('scripts', f)),
       actionsSrc.slice(0, postActionIdx),
     ].join('\n'),
     ctx,
   );
-  vm.runInContext('notifyLoaded = true;', ctx);
+  vm.runInContext('notifyLoaded = true; smartRenameState.loaded = true;', ctx);
   ctx.__initCfg = { ...storedCfg };
   vm.runInContext('currentConfig = __initCfg; renderForm(currentConfig, { force: true });', ctx);
 
@@ -719,4 +719,84 @@ test('Precise subtitle deduplication hides redundant .row-desc (preserving hover
     assert.equal(Array.isArray(riskCopy?.items) && riskCopy.items.length, 3, `${lang} defines 3 risk items`);
     assert.ok(riskCopy?.footnote && riskCopy?.cancel && riskCopy?.confirm, `${lang} defines risk footer/actions`);
   }
+});
+
+test('rename selects save in place with independent drafts, focus and localized feedback', async () => {
+  const { ctx, setCustomFetchHandler, sectionsEl, docRef, flush } = createStudioSettingsHarness();
+  const stored = { autoMode: 'turn2', promptPreset: 'verb', customPrompt: '' };
+  const writes = [];
+  let reject = false;
+  setCustomFetchHandler(async (url, options) => {
+    if (url.endsWith('/save')) {
+      const patch = JSON.parse(options.body);
+      writes.push(patch);
+      if (reject) return Response.json({ ok: false }, { status: 409 });
+      Object.assign(stored, patch);
+    }
+    return Response.json({ ok: true, config: stored, presetPrompts: { verb: 'Default prompt', topic: 'Topic prompt' } });
+  });
+  vm.runInContext("smartRenameState.loaded = false; showToast = (message, kind) => { globalThis.toastKind = kind; };", ctx);
+  const q = sel => sectionsEl.querySelector(sel);
+  const rename = () => q('[data-cluster-parent="smartRenameMenu"]');
+  const compact = () => q('[data-cluster-parent="compactEnhance"] .compact-preset-input');
+  const timing = () => rename().querySelector('[data-row-key="smartRenameAutoMode"] select');
+  const preset = () => rename().querySelector('[data-row-key="smartRenamePreset"] select');
+  const prompt = () => rename().querySelector('.smart-rename-input');
+  const save = () => rename().querySelector('.smart-rename-save');
+  q('[data-cluster-parent="compactEnhance"] .cluster-summary-btn').fire('click');
+  q('[data-row-key="smartRenameMenu"] .row-label').fire('click');
+  assert.equal(timing().disabled, true);
+  await vm.runInContext('updateSmartRenameConfig()', ctx);
+  assert.equal(timing().value, 'turn2');
+  assert.equal(rename().querySelector('.sub-seg-control'), null);
+  assert.equal(prompt().value, 'Default prompt');
+  assert.equal(save().disabled, true);
+  const compactDraft = compact();
+  compactDraft.value = 'Independent compact draft';
+  compactDraft.fire('input');
+  const mode = timing();
+  mode.focus();
+  mode.value = 'turn1';
+  mode.fire('change');
+  await flush();
+  assert.deepEqual(writes, [{ autoMode: 'turn1' }]);
+  assert.equal(timing(), mode);
+  assert.equal(docRef.activeElement, mode);
+  assert.equal(mode.value, 'turn1');
+  assert.equal(compact(), compactDraft);
+  assert.equal(compact().value, 'Independent compact draft');
+  assert.equal(ctx.toastKind, 'ok');
+
+  prompt().value = 'My title format';
+  prompt().fire('input');
+  const summary = () => rename().querySelector('.cluster-summary-btn');
+  summary().focus();
+  summary().fire('click');
+  assert.equal(docRef.activeElement, summary());
+  assert.equal(prompt(), null);
+  summary().fire('click');
+  assert.equal(prompt().value, 'My title format');
+  reject = true;
+  const picker = preset();
+  picker.focus();
+  picker.value = 'topic';
+  picker.fire('change');
+  await flush();
+  assert.equal(ctx.toastKind, 'err');
+  assert.equal(picker.value, 'verb');
+  assert.equal(docRef.activeElement, picker);
+  assert.equal(prompt().value, 'My title format');
+  assert.equal(save().disabled, false);
+  reject = false;
+  prompt().focus();
+  prompt().fire('keydown', { ctrlKey: true, key: 'Enter' });
+  await flush();
+  assert.deepEqual(writes.at(-1), { promptPreset: 'custom', customPrompt: 'My title format' });
+  assert.equal(docRef.activeElement, prompt());
+  assert.equal(save().disabled, true);
+  prompt().value = 'Draft to discard';
+  prompt().fire('input');
+  vm.runInContext('resetStudioUiPreferences()', ctx);
+  assert.equal(vm.runInContext('smartRenameState.draftValue', ctx), null);
+  assert.equal(vm.runInContext("expandedClusters.has('smartRenameMenu')", ctx), false);
 });
