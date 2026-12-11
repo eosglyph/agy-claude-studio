@@ -69,7 +69,7 @@
       ['glassEffect', 'composerRestyle', 'workedForSummary', 'usageStatsEnabled', 'smoothCaret',
         'sidebarRestyle', 'sidebarCompact', 'compactEnhance', 'periodicSelector', 'orchestratorSwitch',
         'fileLinkContextMenu', 'imageContextMenu', 'pluginCardContextMenu', 'fileTreeContextMenu',
-        'conversationFork', 'toolbarPluginPin', 'geminiLoader', 'quotaAutoRetry',
+        'conversationFork', 'smartRenameMenu', 'toolbarPluginPin', 'geminiLoader', 'quotaAutoRetry',
         'thoughtTranslate'].every(key => cfg[key] === false);
   }
 
@@ -101,7 +101,7 @@
       data-ag-cs-quota-title data-ag-cs-quota-trim-turn data-ag-cs-quota-typea-hidden data-ag-cs-quota-unwrap
       data-ag-cs-rim data-ag-cs-ring-key data-ag-cs-sidebar data-ag-cs-sidebar-compact data-ag-cs-sidebar-glass data-ag-cs-sidebar-glass-clarity data-ag-cs-sidecar-id
       data-ag-cs-tree-row data-ag-cs-project-active data-ag-cs-empty-project data-ag-cs-empty-placeholder
-      data-ag-cs-smooth-caret data-ag-cs-stats-key data-ag-cs-step-body data-ag-cs-step-icon
+      data-ag-cs-smart-rename-current data-ag-cs-smooth-caret data-ag-cs-stats-key data-ag-cs-step-body data-ag-cs-step-icon
       data-ag-cs-step-timeline data-ag-cs-compact-chat data-ag-cs-compact-plan-src data-ag-cs-collapsed-last-turn data-ag-cs-duplicate-style data-ag-cs-style data-ag-cs-takeover data-ag-cs-thought-scroll
       data-ag-cs-tool-counts data-ag-cs-top-key data-ag-cs-turn-key data-ag-cs-wf-row-summary data-ag-cs-wf-summary data-ag-cs-wf-text
     `.trim().split(/\s+/);
@@ -160,7 +160,7 @@
       .ag-cs-quota-chat-card, #ag-cs-settings-sec, #ag-cs-theme-selector, #ag-cs-theme-dropdown,
       .ag-th-top-bar, .ag-th-bottom-bar, .ag-th-rim-progress, .ag-th-footer-chip, .ag-th-popover,
       .ag-th-turn-bar, .ag-th-reopen-pill, .ag-cs-home-panel, .ag-cs-page-translate-btn, .ag-cs-file-menu,
-      .ag-cs-file-toast, .ag-cs-branch-recovery, .ag-cs-branch-edit, .ag-cs-fork-btn, .ag-cs-fork-toast, .ag-cs-script-chat-card, #ag-cs-periodic-dynamic, #ag-cs-periodic-dynamic-css
+      .ag-cs-file-toast, .ag-cs-branch-recovery, .ag-cs-branch-edit, .ag-cs-fork-btn, .ag-cs-fork-toast, .ag-cs-smart-rename-item, .ag-cs-smart-rename-toast, .ag-cs-script-chat-card, #ag-cs-periodic-dynamic, #ag-cs-periodic-dynamic-css
     `);
     nodes.forEach(el => el.remove());
     const shadow = document.getElementById?.('ag-usage-monitor-capsule')?.shadowRoot;
@@ -344,7 +344,7 @@
     syncWorkedForSummaries, syncConversationStyles, noteConversationStyleMutations, syncQuotaAutoRetry, teardownQuotaAutoRetry, refreshFileMenus, handleFileMenuResult,
     clearFileLinkToast, closeFileLinkMenu, onDocContextMenu,
     isOwnPluginNode, syncForkedSidebarRows, teardownConversationFork,
-    syncConversationForkButtons, closeScriptOutputCard, showScriptOutputInChat,
+    syncConversationForkButtons, syncSmartRenameMenu, teardownSmartRename, closeScriptOutputCard, showScriptOutputInChat,
   } = runtime;
 
   function ensureSettingsSection() {
@@ -583,6 +583,7 @@
     syncPluginDetailTranslateButton();
     syncThoughtTranslateButtons();
     syncConversationForkButtons();
+    syncSmartRenameMenu();
     syncForkedSidebarRows();
     syncLeftSidebar();
     ensureSettingsSection();
@@ -1199,6 +1200,8 @@
     }
     if (isOwnPluginNode(m.target)) return true;
     if (m.type === 'attributes' && m.target !== document.body && m.target !== document.documentElement) {
+      if (m.attributeName === 'aria-expanded' && cfg.smartRenameMenu !== false &&
+          targetEl?.getAttribute?.('data-testid') === 'conversation-kebab') return false;
       if (m.attributeName === 'aria-expanded' && cfg.stepTimelineStyle !== 'off' &&
           targetEl?.getAttribute?.('data-testid') === 'worked-for-collapsible') return false;
       if (isViewVisibilityMutation(m) || isDockStateAttrMutation(m)) return false;
@@ -1793,6 +1796,9 @@
     if (cfg.conversationFork === false && typeof teardownConversationFork === 'function') {
       teardownConversationFork();
     }
+    if (cfg.smartRenameMenu === false && typeof teardownSmartRename === 'function') {
+      teardownSmartRename();
+    }
     if (typeof invalidateHostSidecarPluginsCache === 'function') {
       invalidateHostSidecarPluginsCache();
     }
@@ -1816,6 +1822,7 @@
       closeFileLinkMenu,
       clearFileLinkToast,
       teardownConversationFork,
+      teardownSmartRename,
       closeScriptOutputCard,
       teardownSmoothCarets,
       clearTurnBadges,

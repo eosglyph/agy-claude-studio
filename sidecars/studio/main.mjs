@@ -42,6 +42,11 @@ import {
   performEnvironmentActionApi,
 } from './server/workspace-inspector.mjs';
 import { performFileMenuAction } from './server/file-menu.mjs';
+import {
+  getSmartRenameConfigApi,
+  saveSmartRenameConfigApi,
+  createManualRunHandler,
+} from './server/smart-rename.mjs';
 import { readStudioHtml } from './server/html-bundle.mjs';
 
 const NO_STORE_HEADERS = { 'Cache-Control': 'no-store, no-cache, must-revalidate', 'Referrer-Policy': 'no-referrer' };
@@ -83,6 +88,9 @@ function registerStudioApis(app, ResponseClass = globalThis.Response) {
   api('/api/ai-translate/save', async (data) => saveAiTranslateConfigApi(data));
   api('/api/ai-translate/test', async (data) => testAiTranslateApi(data));
   api('/api/ai-translate/models', async (data) => listOpenAiModelsApi(data));
+  api('/api/smart-rename/read', () => getSmartRenameConfigApi());
+  api('/api/smart-rename/save', async (data) => saveSmartRenameConfigApi(data));
+  api('/api/smart-rename/run', createManualRunHandler());
   api('/api/live-tasks', async (data) =>
     getLiveTasksApi({
       conversationId: String(data?.conversationId || '').trim(),

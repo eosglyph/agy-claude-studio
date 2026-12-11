@@ -1,5 +1,6 @@
 import { queryHostSideQuestions, getLiveTasksCdpFallback } from './cdp-bridge.mjs';
 import { callConversationService, callLanguageServer, createHostReadCache, snapshotHostEnv, summaryCachePolicy } from './host-services.mjs';
+import smartRename from '../../../src/smart-rename-core.js';
 
 function extractShortBaseName(rawUri) {
   if (!rawUri || typeof rawUri !== 'string') return '';
@@ -567,6 +568,7 @@ async function getLiveTasksApi({
   conversationId = '',
   unbound = false,
   fresh = false,
+  dataDir = smartRename.resolveDataDir(env),
 } = {}) {
   env = snapshotHostEnv(env);
   const reqConvoId = String(conversationId || '').trim();
@@ -590,7 +592,18 @@ async function getLiveTasksApi({
   ]);
   const index = sumRes.ok ? sumRes.data?.trajectorySummaries : null;
   const hasSummaries = index && typeof index === 'object' && !Array.isArray(index);
-  const summaries = hasSummaries ? index : {};
+  const convos = Array.isArray(listRes.data?.conversations) ? listRes.data.conversations : [];
+  const internalIds = new Set();
+  function isInternal(id, ...records) {
+    const key = String(id || '').toLowerCase();
+    if (internalIds.has(key)) return true;
+    if (!smartRename.isInternalConversation(dataDir, id, ...records)) return false;
+    if (key) internalIds.add(key);
+    return true;
+  }
+  for (const conv of convos) isInternal(conv?.id, conv);
+  const summaries = Object.fromEntries(Object.entries(hasSummaries ? index : {})
+    .filter(([id, summary]) => !isInternal(id, summary)));
   const fallback = !listRes.ok && !hasSummaries;
   const [sideQ, cdpTasks] = await Promise.all([
     sideQPromise,
@@ -598,21 +611,29 @@ async function getLiveTasksApi({
   ]);
   const sideQMatchesReq = !reqConvoId || !sideQ?.conversationId || sideQ.conversationId === reqConvoId;
   // Global activity does not identify the conversation being viewed.
-  const activeConvoId = isUnbound ? '' : reqConvoId || sideQ?.conversationId || '';
-  const sideQuestions = isUnbound
+  const selectedId = reqConvoId || sideQ?.conversationId || '';
+  const hidesSelection = isUnbound || isInternal(selectedId);
+  const activeConvoId = hidesSelection ? '' : selectedId;
+  const sideQuestions = hidesSelection
     ? []
-    : mergeSideQuestionItems(sideQMatchesReq ? sideQ?.items : [], activeConvoId, summaries);
+    : mergeSideQuestionItems(sideQMatchesReq ? sideQ?.items : [], activeConvoId, summaries)
+      .filter(item => !isInternal(item.id, item));
   if (fallback) {
+    if (cdpTasks) {
+      const wanted = item => !isInternal(item.id, item);
+      return {
+        ...cdpTasks, running: cdpTasks.running.filter(wanted), recent: cdpTasks.recent.filter(wanted),
+        sideQuestionConvoId: activeConvoId, sideQuestions,
+      };
+    }
     return {
-      ...(cdpTasks || {
-        ok: true,
-        available: false,
-        source: 'none',
-        reason: listRes.reason || 'unavailable',
-        running: [],
-        recent: [],
-        checkedAt: new Date().toISOString(),
-      }),
+      ok: true,
+      available: false,
+      source: 'none',
+      reason: listRes.reason || 'unavailable',
+      running: [],
+      recent: [],
+      checkedAt: new Date().toISOString(),
       sideQuestionConvoId: activeConvoId,
       sideQuestions,
     };
@@ -622,7 +643,7 @@ async function getLiveTasksApi({
   const isSideQuestion = (id) => sideQuestionIndex.has(id) || Boolean(summaries[id]?.isSideQuestion);
   const isMainConvo = (id) => {
     const meta = summaries[id]?.trajectoryMetadata;
-    return id && !isSideQuestion(id) && !meta?.subagentSpec && !meta?.parentConversationId;
+    return id && !isInternal(id) && !isSideQuestion(id) && !meta?.subagentSpec && !meta?.parentConversationId;
   };
 
   const summaryChildren = new Map();
@@ -637,7 +658,6 @@ async function getLiveTasksApi({
     }
   }
 
-  const convos = Array.isArray(listRes.data?.conversations) ? listRes.data.conversations : [];
   const mainConvos = new Map();
   const selfRunningIds = new Set();
   const promoteIfChildActive = (id, item) => {
@@ -726,7 +746,7 @@ async function getLiveTasksApi({
         const [subRes, activity] = await Promise.all([subPromise, activityPromise]);
         if (!item.isSideQuestion) {
           const listed = subRes?.ok && Array.isArray(subRes.data?.conversations)
-            ? subRes.data.conversations.filter((s) => s?.id && !isSideQuestion(s.id))
+            ? subRes.data.conversations.filter((s) => s?.id && !isSideQuestion(s.id) && !isInternal(s.id, s))
             : [];
           const subs = listed.length ? listed : summaryChildren.get(item.id) || [];
           const mapped = subs
