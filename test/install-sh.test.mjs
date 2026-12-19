@@ -57,10 +57,14 @@ test('install.sh uses LF endings, strict bash mode, SHA-256 verification, and sa
   assert.match(raw, /--status/);
   assert.match(raw, /--zip/);
 
-  // Ensure retired macOS Swift installer artifacts are removed
-  assert.equal(fs.existsSync(path.join(ROOT_DIR, 'installer', 'macos')), false);
+  // Ensure retired legacy standalone-watcher macOS installer artifacts stay removed (case-sensitive check)
+  const macosInstallerEntries = fs.existsSync(path.join(ROOT_DIR, 'installer', 'macos'))
+    ? fs.readdirSync(path.join(ROOT_DIR, 'installer', 'macos'))
+    : [];
+  assert.equal(macosInstallerEntries.includes('Watcher'), false);
+  assert.equal(macosInstallerEntries.includes('Common'), false);
+  assert.equal(macosInstallerEntries.includes('Setup'), false);
   assert.equal(fs.existsSync(path.join(ROOT_DIR, 'scripts', 'build-macos.mjs')), false);
-  assert.equal(fs.existsSync(path.join(ROOT_DIR, 'test', 'macos-installer.test.mjs')), false);
 });
 
 const bashBin = findUsableBash();

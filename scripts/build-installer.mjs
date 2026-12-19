@@ -18,6 +18,7 @@ import {
 } from './build-common.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
+const DEFAULT_DIST_DIR = path.join(ROOT_DIR, 'dist');
 
 const PLUGIN_ROOT_FILES = [
   'plugin.json',
@@ -172,7 +173,7 @@ function collectPluginPayloadFiles(version = cdp.PLUGIN_VERSION) {
 
 function buildPluginZip({ outputPath, version = cdp.PLUGIN_VERSION, prefix = 'agy-claude-studio/' } = {}) {
   const cleanVersion = normalizeVersion(version);
-  const resolvedOut = outputPath || path.join(ROOT_DIR, getArtifactNames(cleanVersion).pluginZip);
+  const resolvedOut = outputPath || path.join(DEFAULT_DIST_DIR, getArtifactNames(cleanVersion).pluginZip);
   const { entries } = collectPluginPayloadFiles(cleanVersion);
   const normalizedPrefix = prefix ? prefix.replace(/\\/g, '/').replace(/\/?$/, '/') : '';
   const zipEntries = entries.map((e) => ({
@@ -192,7 +193,7 @@ function buildPluginZip({ outputPath, version = cdp.PLUGIN_VERSION, prefix = 'ag
 
 function buildInstaller({ outputPath, version = cdp.PLUGIN_VERSION } = {}) {
   const cleanVersion = normalizeVersion(version);
-  const resolvedOut = outputPath || path.join(ROOT_DIR, getArtifactNames(cleanVersion).windowsInstaller);
+  const resolvedOut = outputPath || path.join(DEFAULT_DIST_DIR, getArtifactNames(cleanVersion).windowsInstaller);
   const csc = findCsc();
   const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-cs-build-'));
 
@@ -204,10 +205,10 @@ function buildInstaller({ outputPath, version = cdp.PLUGIN_VERSION } = {}) {
     const payloadZip = path.join(stageDir, 'payload.zip');
     fs.writeFileSync(payloadZip, buildZip(payloadFiles));
 
-    const commonMiniJson = path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs');
-    const commonCdpClient = path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs');
-    const setupManifest = path.join(ROOT_DIR, 'installer', 'setup', 'app.manifest');
-    const setupMain = path.join(ROOT_DIR, 'installer', 'setup', 'Program.cs');
+    const commonMiniJson = path.join(ROOT_DIR, 'installer', 'windows', 'common', 'MiniJson.cs');
+    const commonCdpClient = path.join(ROOT_DIR, 'installer', 'windows', 'common', 'CdpClient.cs');
+    const setupManifest = path.join(ROOT_DIR, 'installer', 'windows', 'setup', 'app.manifest');
+    const setupMain = path.join(ROOT_DIR, 'installer', 'windows', 'setup', 'Program.cs');
     const tempOut = path.join(stageDir, 'installer.exe');
 
     execFileSync(csc, [
@@ -249,36 +250,201 @@ function buildInstaller({ outputPath, version = cdp.PLUGIN_VERSION } = {}) {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
-  const args = process.argv.slice(2);
+const VALID_TARGETS = new Set(['win', 'macos', 'all']);
+
+function parseBuildInstallerArgs(args = process.argv.slice(2), defaultVersion = cdp.PLUGIN_VERSION) {
   let outputPath;
+  let outDir;
   let pluginZipOut;
   let pluginZipOnly = false;
-  let version = cdp.PLUGIN_VERSION;
+  let version = defaultVersion;
+  let target = null;
+  let arch = 'universal';
+  let appOnly = false;
+
   for (let i = 0; i < args.length; i++) {
-    if ((args[i] === '--out' || args[i] === '-o') && i + 1 < args.length) {
+    const arg = args[i];
+    if ((arg === '--out' || arg === '-o') && i + 1 < args.length) {
       outputPath = path.resolve(args[++i]);
-    } else if (args[i] === '--plugin-zip' && i + 1 < args.length) {
+    } else if (arg === '--out-dir' && i + 1 < args.length) {
+      outDir = path.resolve(args[++i]);
+    } else if (arg === '--plugin-zip' && i + 1 < args.length) {
       pluginZipOut = path.resolve(args[++i]);
-    } else if (args[i] === '--plugin-zip-only') {
+    } else if (arg === '--plugin-zip-only') {
       pluginZipOnly = true;
-    } else if (args[i] === '--version' && i + 1 < args.length) {
+    } else if (arg === '--version' && i + 1 < args.length) {
       version = args[++i];
+    } else if (arg === '--target' && i + 1 < args.length) {
+      target = String(args[++i]).trim().toLowerCase();
+    } else if (arg.startsWith('--target=')) {
+      target = arg.slice('--target='.length).trim().toLowerCase();
+    } else if (arg === '--arch' && i + 1 < args.length) {
+      arch = args[++i];
+    } else if (arg === '--app-only') {
+      appOnly = true;
     }
   }
-  if (pluginZipOnly || pluginZipOut) {
-    const zipRes = buildPluginZip({ outputPath: pluginZipOut, version });
+
+  if (target !== null && !VALID_TARGETS.has(target)) {
+    throw new Error(`Invalid --target "${target}": expected one of win, macos, all`);
+  }
+
+  return {
+    outputPath,
+    outDir,
+    pluginZipOut,
+    pluginZipOnly,
+    version: normalizeVersion(version),
+    target,
+    arch,
+    appOnly,
+  };
+}
+
+function resolveTargetPlan(parsedArgs, platform = process.platform) {
+  const {
+    outputPath,
+    outDir,
+    pluginZipOut,
+    pluginZipOnly = false,
+    version = cdp.PLUGIN_VERSION,
+    target = null,
+    appOnly = false,
+  } = parsedArgs || {};
+  const cleanVersion = normalizeVersion(version);
+  const names = getArtifactNames(cleanVersion);
+  const baseDir = outDir || DEFAULT_DIST_DIR;
+  const skipped = [];
+
+  if (pluginZipOnly) {
+    return {
+      target,
+      platform,
+      version: cleanVersion,
+      buildPluginZip: true,
+      buildWindows: false,
+      buildMacos: false,
+      skipped,
+      outputs: {
+        pluginZip: pluginZipOut || path.join(baseDir, names.pluginZip),
+        windows: undefined,
+        macos: undefined,
+      },
+    };
+  }
+
+  if (target === 'macos') {
+    const macosName = appOnly ? 'Claude Studio Installer.app' : names.macosInstaller;
+    return {
+      target,
+      platform,
+      version: cleanVersion,
+      buildPluginZip: Boolean(pluginZipOut),
+      buildWindows: false,
+      buildMacos: true,
+      skipped,
+      outputs: {
+        pluginZip: pluginZipOut,
+        windows: undefined,
+        macos: outputPath || path.join(baseDir, macosName),
+      },
+    };
+  }
+
+  if (target === 'all') {
+    const buildWindows = platform === 'win32';
+    const buildMacos = platform === 'darwin';
+    if (!buildWindows) {
+      skipped.push({
+        target: 'win',
+        reason: `Skipped Windows .exe installer on ${platform} (requires Windows .NET Framework csc.exe)`,
+      });
+    }
+    if (!buildMacos) {
+      skipped.push({
+        target: 'macos',
+        reason: `Skipped macOS .dmg installer on ${platform} (requires macOS swiftc/hdiutil toolchain)`,
+      });
+    }
+    const macosName = appOnly ? 'Claude Studio Installer.app' : names.macosInstaller;
+    return {
+      target,
+      platform,
+      version: cleanVersion,
+      buildPluginZip: true,
+      buildWindows,
+      buildMacos,
+      skipped,
+      outputs: {
+        pluginZip: pluginZipOut || path.join(baseDir, names.pluginZip),
+        windows: buildWindows ? path.join(baseDir, names.windowsInstaller) : undefined,
+        macos: buildMacos ? path.join(baseDir, macosName) : undefined,
+      },
+    };
+  }
+
+  // Default (target omitted) or explicit --target win: preserve upstream Windows CLI behavior.
+  return {
+    target,
+    platform,
+    version: cleanVersion,
+    buildPluginZip: Boolean(pluginZipOut),
+    buildWindows: true,
+    buildMacos: false,
+    skipped,
+    outputs: {
+      pluginZip: pluginZipOut,
+      windows: outputPath || path.join(baseDir, names.windowsInstaller),
+      macos: undefined,
+    },
+  };
+}
+
+async function runCli(argv = process.argv.slice(2)) {
+  const parsed = parseBuildInstallerArgs(argv);
+  const plan = resolveTargetPlan(parsed, process.platform);
+
+  if (plan.buildPluginZip) {
+    const zipRes = buildPluginZip({ outputPath: plan.outputs.pluginZip, version: plan.version });
     console.log(
       `[✓] Packaged ${zipRes.outputPath} (${(zipRes.sizeBytes / 1024).toFixed(1)} KB, ${zipRes.fileCount} files)`
     );
   }
-  if (!pluginZipOnly) {
-    const res = buildInstaller({ outputPath, version });
+  if (plan.buildWindows) {
+    const res = buildInstaller({ outputPath: plan.outputs.windows, version: plan.version });
     console.log(
       `[✓] Built ${res.outputPath} (${(res.sizeBytes / 1024).toFixed(1)} KB; ` +
       `payload ${(res.payloadZipBytes / 1024).toFixed(1)} KB, ${res.fileCount} files)`
     );
   }
+  if (plan.buildMacos) {
+    const { buildMacosInstaller } = await import('./build-macos-installer.mjs');
+    const res = buildMacosInstaller({
+      outputPath: plan.outputs.macos,
+      version: plan.version,
+      arch: parsed.arch,
+      appOnly: parsed.appOnly,
+    });
+    console.log(
+      `[✓] Built ${res.outputPath}` +
+      `${res.sizeBytes ? ` (${(res.sizeBytes / 1024).toFixed(1)} KB)` : ''}; ` +
+      `arch=[${res.arch.join(', ')}], payload ${(res.payloadZipBytes / 1024).toFixed(1)} KB, ${res.fileCount} files`
+    );
+  }
+  for (const skip of plan.skipped) {
+    console.log(`[i] ${skip.reason}`);
+  }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
+  // Defer CLI execution past ESM module evaluation so dynamic import('./build-macos-installer.mjs')
+  // does not deadlock against build-macos-installer.mjs's static import of collectPluginPayloadFiles.
+  setImmediate(() => {
+    runCli(process.argv.slice(2)).catch((err) => {
+      console.error(err?.stack || String(err));
+      process.exitCode = 1;
+    });
+  });
 }
 
 export {
@@ -289,4 +455,6 @@ export {
   buildInstaller,
   buildZip,
   buildMultiResIco,
+  parseBuildInstallerArgs,
+  resolveTargetPlan,
 };
