@@ -398,6 +398,9 @@
     const inDays = incoming.days && typeof incoming.days === 'object' ? Object.keys(incoming.days).length : 0;
     const exDays = existing.days && typeof existing.days === 'object' ? Object.keys(existing.days).length : 0;
     if (inDays !== exDays) return inDays > exDays ? 1 : -1;
+    const inRootKey = typeof incoming.rootCallKey === 'string' && incoming.rootCallKey.length > 0;
+    const exRootKey = typeof existing.rootCallKey === 'string' && existing.rootCallKey.length > 0;
+    if (inRootKey !== exRootKey) return inRootKey ? 1 : -1;
     return 0;
   }
 
@@ -406,26 +409,76 @@
     return opts && opts.allowEqual ? cmp >= 0 : cmp > 0;
   }
 
-  function getForkParentId(summary, cascadeId = '') {
-    if (!summary || typeof summary !== 'object') return '';
-    const meta = summary.trajectoryMetadata || {};
-    if (meta.isBattleModeFork === true) return '';
-    const raw =
-      typeof summary.forkParentConversationId === 'string' && summary.forkParentConversationId.trim()
-        ? summary.forkParentConversationId.trim()
-        : typeof meta.forkParentConversationId === 'string' && meta.forkParentConversationId.trim()
-        ? meta.forkParentConversationId.trim()
-        : '';
-    if (!raw) return '';
-    const selfId = String(cascadeId || '').trim();
-    return selfId && raw === selfId ? '' : raw;
+  const FORK_REFERENCE_TYPES = new Set([
+    'CORTEX_TRAJECTORY_REFERENCE_TYPE_FORK',
+    'CORTEX_TRAJECTORY_REFERENCE_TYPE_SUBAGENT_FORK',
+  ]);
+
+  function extractTrajectoryForkParentId(trajectory, cascadeId = '') {
+    if (!trajectory || typeof trajectory !== 'object') return '';
+    if (trajectory.metadata?.isBattleModeFork === true) return '';
+    const refs = Array.isArray(trajectory.parentReferences) ? trajectory.parentReferences : [];
+    if (!refs.length) return '';
+    const selfId = String(cascadeId || trajectory.cascadeId || '').trim();
+    // parentReferences is ordered from earliest ancestor to immediate fork parent;
+    // pick the last non-self fork/subagent-fork reference while ignoring same-conversation rewinds.
+    for (let i = refs.length - 1; i >= 0; i -= 1) {
+      const ref = refs[i];
+      if (!ref || typeof ref !== 'object') continue;
+      const refType = String(ref.referenceType || '').trim();
+      if (!FORK_REFERENCE_TYPES.has(refType)) continue;
+      const parentId = String(ref.conversationId || '').trim();
+      if (!parentId || (selfId && parentId === selfId)) continue;
+      return parentId;
+    }
+    return '';
+  }
+
+  function extractRootCallKey(gmList) {
+    if (!Array.isArray(gmList) || !gmList.length) return '';
+    for (let i = 0; i < gmList.length; i += 1) {
+      const gm = gmList[i];
+      if (!gm || typeof gm !== 'object') continue;
+      const val = gm.metadata?.value || gm.chatModel;
+      if (!val) continue;
+      const u = hasUsageTokens(val.usage) ? val.usage : val.retryInfos?.[val.retryInfos.length - 1]?.usage || val.usage;
+      if (!hasUsageTokens(u)) continue;
+      const rawRid = String(u.responseId || u.providerAssignedMessageId || u.messageId || '').trim();
+      if (rawRid && rawRid.length >= 6 && rawRid.length <= 150 && !/\s/.test(rawRid)) {
+        return `rid:${rawRid}`;
+      }
+      const rawExec = String(gm.executionId || '').trim();
+      if (rawExec && rawExec.length >= 6 && rawExec.length <= 150 && !/\s/.test(rawExec)) {
+        return `exec:${rawExec}`;
+      }
+      return '';
+    }
+    return '';
+  }
+
+  function getForkParentId(summary, cascadeId = '', trajectory = null) {
+    if (summary && typeof summary === 'object') {
+      const meta = summary.trajectoryMetadata || {};
+      if (meta.isBattleModeFork === true) return '';
+      const raw =
+        typeof summary.forkParentConversationId === 'string' && summary.forkParentConversationId.trim()
+          ? summary.forkParentConversationId.trim()
+          : typeof meta.forkParentConversationId === 'string' && meta.forkParentConversationId.trim()
+          ? meta.forkParentConversationId.trim()
+          : '';
+      if (raw) {
+        const selfId = String(cascadeId || '').trim();
+        return selfId && raw === selfId ? '' : raw;
+      }
+    }
+    return extractTrajectoryForkParentId(trajectory, cascadeId);
   }
 
   // Extract a compact, JSON-serializable per-conversation usage record for caching.
   function analyzeTrajectoryForUsage(trajObj, summaryObj, cascadeId) {
     const t = unwrapTrajectoryInput(trajObj);
     const effectiveCascadeId = String(cascadeId || t.cascadeId || '');
-    const forkParentId = getForkParentId(summaryObj, effectiveCascadeId);
+    const forkParentId = getForkParentId(summaryObj, effectiveCascadeId, t);
     const steps = Array.isArray(t.steps) ? t.steps : [];
     const gmList = Array.isArray(t.generatorMetadata) ? t.generatorMetadata : [];
     const stepOffset = Number.isInteger(t.stepOffset) && t.stepOffset > 0 ? t.stepOffset : 0;
@@ -594,15 +647,18 @@
       createdTs &&
       (calls === 0 ? stepTime.size > 0 : (timedUsageCalls === calls || excludedInheritedCalls > 0))
     );
+    const rootCallKey = extractRootCallKey(gmList);
+    const isSideQuestion = t.trajectoryType === 'CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION';
     const record = {
       cascadeId: effectiveCascadeId,
       stepCount: summaryStepCount > 0 ? summaryStepCount : totalStepsLength,
       summaryStepCount,
       lastModifiedSec: Math.floor(tsSec(summaryObj?.lastModifiedTime)),
-      subagent: isSubagentSummary(summaryObj),
+      subagent: isSubagentSummary(summaryObj) || isSideQuestion,
       calls,
       days,
     };
+    if (rootCallKey) record.rootCallKey = rootCallKey;
     if (forkParentId) {
       record.forkParentId = forkParentId;
       if (hasForkOwnSplit) {
@@ -5025,6 +5081,8 @@
     compareUsageRecordFreshness,
     isUsageRecordFresher,
     getForkParentId,
+    extractTrajectoryForkParentId,
+    extractRootCallKey,
     getForkInheritedCoverage,
     getLaggingForkParentDeficits,
     findLaggingForkParents,
