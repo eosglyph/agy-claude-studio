@@ -965,6 +965,9 @@
   const unsplitForkRetries = new Map(); // cascadeId -> { lastModifiedSec, attempts }; bounded by active summaries/records
   const LAGGING_PARENT_MAX_RETRIES = 1;
   const laggingParentRetries = new Map(); // parentId -> { key: `${homeVersion}|${deficitKey}`, attempts }; bounded by active summaries/records
+  const SHARED_ROOT_MAX_RETRIES = 1;
+  const sharedRootRetries = new Map(); // id -> { key: homeVersion, attempts }; bounded by active summaries/records
+  const lightOnlySyncedIds = new Set();
   let cachedLaggingRevision = -1;
   let cachedLaggingSize = -1;
   let cachedLaggingDeficits = new Map();
@@ -1043,6 +1046,8 @@
       repairedCloudIds.clear();
       unsplitForkRetries.clear();
       laggingParentRetries.clear();
+      sharedRootRetries.clear();
+      lightOnlySyncedIds.clear();
       cachedLaggingRevision = -1;
       cachedLaggingSize = -1;
       cachedLaggingDeficits = new Map();
@@ -1612,7 +1617,7 @@
     const ts = sum.lastModifiedTime;
     const base = [cloud ? '' : sum.stepCount, ts?.seconds != null ? ts.seconds + ':' + (ts.nanos || 0) : ts,
       sum.status, cloud];
-    if (sum?.orphanLocal) base.push(Number(sum.size || 0));
+    if (sum?.orphanLocal) base.push(Number(sum.size || 0), 'v2');
     return base.join('|');
   }
 
@@ -1700,8 +1705,73 @@
     if (nextAttempts >= LAGGING_PARENT_MAX_RETRIES) manualFailedRevision++;
   }
 
+  function hasPeerWithRootCallKey(id, rootCallKey) {
+    if (!rootCallKey) return false;
+    for (const [otherId, otherRec] of usageRecords.entries()) {
+      if (otherId === id || otherRec?.rootCallKey !== rootCallKey) continue;
+      if (otherRec.forkParentId === id && hasForkOwnDays(otherRec)) continue;
+      return true;
+    }
+    return false;
+  }
+
+  function hasUnkeyedNonOrphanHistory(excludeId) {
+    for (const [otherId, otherRec] of usageRecords.entries()) {
+      if (otherId === excludeId || !otherRec || otherRec.orphanLocal === true) continue;
+      if (hasHistoricalUsage(otherRec) && !otherRec.rootCallKey) return true;
+    }
+    return false;
+  }
+
+  function getSharedRootAttempts(id, sum) {
+    const entry = sharedRootRetries.get(id);
+    if (!entry) return 0;
+    const key = sum ? homeUsageVersion(id, sum) : '';
+    if (entry.key !== key) {
+      sharedRootRetries.delete(id);
+      return 0;
+    }
+    return entry.attempts;
+  }
+
+  function isSharedRootUnsplitNeedingUpgrade(id, sum) {
+    if (!sum) return false;
+    const rec = usageRecords.get(id);
+    if (!rec || !rec.rootCallKey || hasForkOwnDays(rec)) return false;
+    // Only light-only records (orphanLocal or step-less light reads) lacked parentReferences inspection;
+    // never re-scan root conversations already analyzed with full steps.
+    const wasLightOnly = rec.orphanLocal === true || Number(rec.stepCount || 0) === 0 || lightOnlySyncedIds.has(id);
+    if (!wasLightOnly) return false;
+    if (!hasPeerWithRootCallKey(id, rec.rootCallKey)) return false;
+    return getSharedRootAttempts(id, sum) < SHARED_ROOT_MAX_RETRIES;
+  }
+
+  function noteSharedRootAttempt(id, sum, wasUpgrade, rec = null) {
+    if (!wasUpgrade || !sum) return;
+    if (rec && hasForkOwnDays(rec)) {
+      if (sharedRootRetries.delete(id)) manualFailedRevision++;
+      return;
+    }
+    const key = homeUsageVersion(id, sum);
+    const prev = sharedRootRetries.get(id);
+    const nextAttempts = prev && prev.key === key ? prev.attempts + 1 : 1;
+    sharedRootRetries.set(id, { key, attempts: nextAttempts });
+    if (nextAttempts >= SHARED_ROOT_MAX_RETRIES) manualFailedRevision++;
+  }
+
+  function shouldUpgradeLightRecordToFull(id, sum, rec) {
+    if (!rec || !rec.rootCallKey || hasForkOwnDays(rec)) return false;
+    if (hasPeerWithRootCallKey(id, rec.rootCallKey)) return true;
+    // Pre-fix caches may hold active parent records without rootCallKey; inspect orphanLocal
+    // once via bounded full trajectory so cloned side-questions split immediately on upgrade.
+    if (sum?.orphanLocal === true && hasUnkeyedNonOrphanHistory(id)) return true;
+    return false;
+  }
+
   function isUnsplitForkNeedingSplit(id, sum) {
-    if (!sum || !summaryForkParentId(sum, id)) return false;
+    if (!sum) return false;
+    if (isSharedRootUnsplitNeedingUpgrade(id, sum)) return true;
+    if (!summaryForkParentId(sum, id)) return false;
     const rec = usageRecords.get(id);
     return Boolean(!rec || !hasForkOwnDays(rec));
   }
@@ -1717,6 +1787,7 @@
       }
     }
     if (isLaggingParentNeedingRefresh(id, sum)) return false;
+    if (isSharedRootUnsplitNeedingUpgrade(id, sum)) return false;
     if (rec.homeVersion != null) return rec.homeVersion === homeUsageVersion(id, sum);
     return rec.lastModifiedSec === Math.floor(timeSec(sum.lastModifiedTime)) &&
       (isCloudUsage(id, sum) || (rec.summaryStepCount ?? rec.stepCount) === Number(sum.stepCount || 0));
@@ -1744,6 +1815,8 @@
     deferredUsage.delete(id);
     if (manualFailedUsage.delete(id)) manualFailedRevision++;
     if (hasForkOwnDays(rec) && unsplitForkRetries.delete(id)) manualFailedRevision++;
+    if (hasForkOwnDays(rec) && sharedRootRetries.delete(id)) manualFailedRevision++;
+    if (Number(rec.stepCount || 0) > 0 && !rec.orphanLocal) lightOnlySyncedIds.delete(id);
     if (rec.homeVersion !== previous?.homeVersion || rec.calls !== previous?.calls ||
         JSON.stringify(rec) !== JSON.stringify(previous)) {
       usageRecords.set(id, rec);
@@ -1826,6 +1899,8 @@
       deletedFlagMutations.delete(id);
       unsplitForkRetries.delete(id);
       laggingParentRetries.delete(id);
+      sharedRootRetries.delete(id);
+      lightOnlySyncedIds.delete(id);
       removedUsageIds.set(id, { lastModifiedSec, calls });
     }
   }
@@ -1947,10 +2022,11 @@
     if (complete) return { complete };
     const hasLightRpc = canCallGeneratorMetadataLight(h);
     const localFile = localConversationFiles.get(id);
-    const isFork = Boolean(summaryForkParentId(sum, id));
+    const isFork = Boolean(summaryForkParentId(sum, id)) || isSharedRootUnsplitNeedingUpgrade(id, sum);
     // Giant local conversations (1000+ steps or >=8MB .db) and orphan files without Redux
     // summaries stall full getCascadeTrajectory IPC; read compact generator metadata directly.
-    // Forked conversations still need step timestamps to separate inherited parent calls from new calls.
+    // Forked conversations (and light-only clones whose rootCallKey collides with a peer) need
+    // full trajectory parentReferences and step timestamps to separate inherited parent calls.
     const preferLightOnly = Boolean(
       manual &&
       hasLightRpc &&
@@ -1993,29 +2069,50 @@
       } catch { /* Retry later or fall back to an eligible full read. */ }
       return null;
     };
+    const readFullTrajectory = async () => {
+      const res = await resolveTrajectoryPayload(id, effectiveSum, h, {
+        allowTempStream: Boolean(cloud),
+        timeoutMs: 2500,
+        fullTimeoutMs: manual && !cloud && canCallGeneratorMetadataLight(h) ? 8000 : 0,
+        shouldContinue,
+        fastProviderOnly: true,
+      });
+      if (!shouldContinue()) return null;
+      const t = res?.response?.trajectory || res?.trajectory || res;
+      if ((Array.isArray(t?.steps) && t.steps.length) || (Array.isArray(t?.generatorMetadata) && t.generatorMetadata.length)) {
+        const fullRec = usageCore.analyzeTrajectoryForUsage(res, effectiveSum, id);
+        if (!isCloudUsage(id, sum) || hasHistoricalUsage(fullRec)) return fullRec;
+      }
+      return null;
+    };
     if (light) {
       const rec = await tryLightMetadata(!lightOnly);
-      if (rec) return rec;
+      if (rec) {
+        if (lightOnly) {
+          if (shouldUpgradeLightRecordToFull(id, sum, rec)) {
+            const fullRec = await readFullTrajectory();
+            if (fullRec) {
+              lightOnlySyncedIds.delete(id);
+              return fullRec;
+            }
+          }
+          lightOnlySyncedIds.add(id);
+        }
+        return rec;
+      }
       if (lightOnly) return null;
     }
     if (!shouldContinue() || (!cloud && !manual && !mayReadFullOnHome(sum))) return null;
-    const res = await resolveTrajectoryPayload(id, effectiveSum, h, {
-      allowTempStream: Boolean(cloud),
-      timeoutMs: 2500,
-      fullTimeoutMs: manual && !cloud && canCallGeneratorMetadataLight(h) ? 8000 : 0,
-      shouldContinue,
-      fastProviderOnly: true,
-    });
-    if (!shouldContinue()) return null;
-    const t = res?.response?.trajectory || res?.trajectory || res;
-    if ((Array.isArray(t?.steps) && t.steps.length) || (Array.isArray(t?.generatorMetadata) && t.generatorMetadata.length)) {
-      const rec = usageCore.analyzeTrajectoryForUsage(res, effectiveSum, id);
-      if (!isCloudUsage(id, sum) || hasHistoricalUsage(rec)) return rec;
-      return null;
+    const fullRec = await readFullTrajectory();
+    if (fullRec) {
+      lightOnlySyncedIds.delete(id);
+      return fullRec;
     }
     // Fall back to lightweight generator metadata (approximate dates allowed) when full trajectory read failed or timed out.
     if (manual && !cloud && !isFork && !lightTriedApprox && canCallGeneratorMetadataLight(h)) {
-      return await tryLightMetadata(false);
+      const fallbackRec = await tryLightMetadata(false);
+      if (fallbackRec) lightOnlySyncedIds.add(id);
+      return fallbackRec;
     }
     return null;
   }
@@ -2267,6 +2364,7 @@
   async function updateHomeUsage(id, sum, h, plan, canContinue = () => !runtime.destroyed, manual = false) {
     const previous = usageRecords.get(id);
     const priorLaggingInfo = getLaggingParentDeficits().get(id) || null;
+    const priorSharedRootUpgrade = isSharedRootUnsplitNeedingUpgrade(id, sum);
     const isCurrent = () => {
       if (!canContinue() || usageRecords.get(id) !== previous) return false;
       const current = currentHomeSummary(h.store, id);
@@ -2278,12 +2376,14 @@
       if (recordUsage(id, rec, sum)) {
         noteUnsplitForkAttempt(id, sum, rec);
         noteLaggingParentAttempt(id, sum, priorLaggingInfo);
+        noteSharedRootAttempt(id, sum, priorSharedRootUpgrade, rec);
         return;
       }
     } catch {
       if (!isCurrent()) return;
     }
     noteLaggingParentAttempt(id, sum, priorLaggingInfo);
+    noteSharedRootAttempt(id, sum, priorSharedRootUpgrade, null);
     const version = homeUsageVersion(id, sum);
     const retryAt = Date.now() + 300000;
     if (manual) {
@@ -2360,11 +2460,15 @@
         if (aPri !== bPri) return bPri - aPri;
         return b[1] - a[1];
       });
+      const pendingIds = new Set(work.map((entry) => entry[0]));
+      const reQueuedSharedRootIds = new Set();
       job.total = work.length;
       let dirtySinceSave = 0;
       let lastSaveAt = Date.now();
       let savedOnce = false;
-      for (const [id] of work) {
+      for (let wi = 0; wi < work.length; wi += 1) {
+        const [id] = work[wi];
+        pendingIds.delete(id);
         renderHomePanel();
         await new Promise((resolve) => setTimeout(resolve, 0));
         if (!canContinue()) break;
@@ -2373,6 +2477,26 @@
           const revBefore = usageRevision;
           await updateHomeUsage(id, sum, h, planHomeRead(id, sum, h, true), canContinue, true);
           if (usageRevision !== revBefore) {
+            // If syncing this record exposed a shared rootCallKey with a previously light-only
+            // orphanLocal/large peer (synced before its parent), enqueue that peer once for full fork split.
+            const syncedKey = usageRecords.get(id)?.rootCallKey;
+            if (syncedKey) {
+              for (const [peerId, peerRec] of usageRecords.entries()) {
+                if (
+                  peerId === id ||
+                  peerRec?.rootCallKey !== syncedKey ||
+                  pendingIds.has(peerId) ||
+                  reQueuedSharedRootIds.has(peerId)
+                ) continue;
+                const peerSum = currentHomeSummary(h.store, peerId);
+                if (peerSum && isSharedRootUnsplitNeedingUpgrade(peerId, peerSum) && isManualSyncEligible(peerId, peerSum)) {
+                  work.push([peerId, timeSec(peerSum.lastModifiedTime)]);
+                  pendingIds.add(peerId);
+                  reQueuedSharedRootIds.add(peerId);
+                  job.total = work.length;
+                }
+              }
+            }
             dirtySinceSave++;
             const nowMs = Date.now();
             if (!savedOnce || dirtySinceSave >= HISTORY_SYNC_SAVE_BATCH || nowMs - lastSaveAt >= HISTORY_SYNC_SAVE_MS) {
