@@ -1495,6 +1495,10 @@ function sanitizeUsageCacheRecord(raw, fallbackId = '') {
     out.ownDays = sanitizeUsageDays(raw.ownDays);
     out.ownCalls = Math.floor(nonNegNum(raw.ownCalls));
   }
+  const rootCallKeyRaw = typeof raw.rootCallKey === 'string' ? raw.rootCallKey.trim() : '';
+  if (rootCallKeyRaw && rootCallKeyRaw.length <= 160 && !/\s/.test(rootCallKeyRaw)) {
+    out.rootCallKey = rootCallKeyRaw;
+  }
   return out;
 }
 

@@ -3275,3 +3275,166 @@ test('Issue #45 regression: timestamp boundaries, already-past resetTime, single
   assert.deepEqual(multiQueryHit.raw.groups[0].buckets.map((b) => b.window), ['weekly']);
   assert.equal(multiQueryHit.raw.groups[0].buckets[0].remainingPct, 80);
 });
+
+test('analyzeTrajectoryForUsage extracts forkParentId from parentReferences for side-questions and subagent forks while ignoring self-refs', () => {
+  const preSec = Math.floor(Date.UTC(2026, 11, 21, 10, 0, 0) / 1000);
+  const sideCreatedSec = Math.floor(Date.UTC(2026, 11, 22, 12, 39, 1) / 1000);
+  const sideReplySec = sideCreatedSec + 5;
+  const subForkCreatedSec = Math.floor(Date.UTC(2026, 11, 23, 7, 57, 35) / 1000);
+  const subForkReplySec = subForkCreatedSec + 10;
+
+  // 1. Root conversation with same-conversation rewind self-references in parentReferences must NOT split
+  const rootTraj = {
+    trajectory: {
+      cascadeId: 'root-conv-1',
+      trajectoryType: 'CORTEX_TRAJECTORY_TYPE_CASCADE',
+      metadata: { createdAt: { seconds: String(preSec), nanos: 0 } },
+      parentReferences: [
+        { referenceType: 'CORTEX_TRAJECTORY_REFERENCE_TYPE_FORK', conversationId: 'root-conv-1', stepIndex: 10 },
+      ],
+      steps: [{ metadata: { createdAt: { seconds: String(preSec), nanos: 0 } } }],
+      generatorMetadata: [
+        {
+          stepIndices: [0],
+          executionId: 'exec-root-001',
+          chatModel: {
+            modelDisplayName: 'Gemini Neon (XHigh)',
+            usage: { inputTokens: '5000', outputTokens: '500', cacheReadTokens: '90000', responseId: 'resp_root_call_0001' },
+          },
+        },
+      ],
+    },
+  };
+  const rootRec = usageCore.analyzeTrajectoryForUsage(
+    rootTraj,
+    { stepCount: 1, createdTime: { seconds: String(preSec), nanos: 0 }, lastModifiedTime: { seconds: String(preSec), nanos: 0 } },
+    'root-conv-1'
+  );
+  assert.equal(rootRec.forkParentId, undefined, 'same-conversation parentReferences must be ignored');
+  assert.equal(rootRec.subagent, false);
+  assert.equal(rootRec.rootCallKey, 'rid:resp_root_call_0001');
+
+  // 2. Side-question (@[Quote]) with multi-hop parentReferences and orphanLocal summary (no forkParentConversationId)
+  const sideTraj = {
+    trajectory: {
+      cascadeId: 'side-question-1',
+      trajectoryType: 'CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION',
+      metadata: { createdAt: { seconds: String(sideCreatedSec), nanos: 500000 } },
+      parentReferences: [
+        { referenceType: 'CORTEX_TRAJECTORY_REFERENCE_TYPE_FORK', conversationId: 'earlier-ancestor', stepIndex: 1 },
+        { referenceType: 'CORTEX_TRAJECTORY_REFERENCE_TYPE_FORK', conversationId: 'root-conv-1', stepIndex: 20 },
+      ],
+      steps: [
+        { metadata: { createdAt: { seconds: String(preSec), nanos: 0 } } },
+        { metadata: { createdAt: { seconds: String(sideReplySec), nanos: 0 } } },
+      ],
+      generatorMetadata: [
+        {
+          stepIndices: [0],
+          executionId: 'exec-root-001',
+          chatModel: {
+            modelDisplayName: 'Gemini Neon (XHigh)',
+            usage: { inputTokens: '5000', outputTokens: '500', cacheReadTokens: '90000', responseId: 'resp_root_call_0001' },
+          },
+        },
+        {
+          stepIndices: [1],
+          executionId: 'exec-side-002',
+          chatModel: {
+            modelDisplayName: 'Gemini Neon (XHigh)',
+            usage: { inputTokens: '1200', outputTokens: '300', cacheReadTokens: '95000', responseId: 'resp_side_call_0002' },
+          },
+        },
+      ],
+    },
+  };
+  const sideRec = usageCore.analyzeTrajectoryForUsage(
+    sideTraj,
+    { stepCount: 0, orphanLocal: true, lastModifiedTime: { seconds: String(sideReplySec), nanos: 0 } },
+    'side-question-1'
+  );
+  assert.equal(sideRec.forkParentId, 'root-conv-1', 'picks immediate (last non-self) fork parent from parentReferences');
+  assert.equal(sideRec.subagent, true, 'side-question is marked non-root so it does not inflate session count');
+  assert.equal(sideRec.rootCallKey, 'rid:resp_root_call_0001');
+  assert.equal(sideRec.calls, 2);
+  assert.equal(sideRec.ownCalls, 1);
+  const sideOwnTotal = Object.values(sideRec.ownDays).reduce((s, d) => s + d.total, 0);
+  assert.equal(sideOwnTotal, 96500);
+
+  // 3. Swarm subagent fork (CORTEX_TRAJECTORY_REFERENCE_TYPE_SUBAGENT_FORK) without summary.forkParentConversationId
+  const subForkTraj = {
+    trajectory: {
+      cascadeId: 'subagent-fork-1',
+      trajectoryType: 'CORTEX_TRAJECTORY_TYPE_CASCADE',
+      metadata: { createdAt: { seconds: String(subForkCreatedSec), nanos: 0 } },
+      parentReferences: [
+        { referenceType: 'CORTEX_TRAJECTORY_REFERENCE_TYPE_SUBAGENT_FORK', conversationId: 'root-conv-1', stepIndex: 10 },
+      ],
+      steps: [
+        { metadata: { createdAt: { seconds: String(preSec), nanos: 0 } } },
+        { metadata: { createdAt: { seconds: String(subForkReplySec), nanos: 0 } } },
+      ],
+      generatorMetadata: [
+        {
+          stepIndices: [0],
+          executionId: 'exec-root-001',
+          chatModel: {
+            modelDisplayName: 'Gemini Neon (XHigh)',
+            usage: { inputTokens: '5000', outputTokens: '500', cacheReadTokens: '90000' },
+          },
+        },
+        {
+          stepIndices: [1],
+          executionId: 'exec-subfork-002',
+          chatModel: {
+            modelDisplayName: 'Gemini Neon (XHigh)',
+            usage: { inputTokens: '800', outputTokens: '200', cacheReadTokens: '10000' },
+          },
+        },
+      ],
+    },
+  };
+  const subForkRec = usageCore.analyzeTrajectoryForUsage(
+    subForkTraj,
+    {
+      stepCount: 2,
+      createdTime: { seconds: String(subForkCreatedSec), nanos: 0 },
+      lastModifiedTime: { seconds: String(subForkReplySec), nanos: 0 },
+      trajectoryMetadata: { parentConversationId: 'coordinator-1', nestingDepth: 1 },
+    },
+    'subagent-fork-1'
+  );
+  assert.equal(subForkRec.forkParentId, 'root-conv-1');
+  assert.equal(subForkRec.rootCallKey, 'exec:exec-root-001', 'falls back to executionId when responseId is absent');
+  assert.equal(subForkRec.ownCalls, 1);
+
+  // 4. Rollup deduplicates both side-question and subagent-fork inherited calls, counting 1 top-level session
+  const agg = usageCore.aggregateUsageRollup(
+    [rootRec, sideRec, subForkRec],
+    'all',
+    0.0,
+    true,
+    new Date(subForkReplySec * 1000)
+  );
+  assert.equal(agg.sessions, 1);
+  assert.equal(agg.calls, 3);
+  assert.equal(agg.tokens, 95500 + 96500 + 11000);
+
+  // 5. Explicit summary.forkParentConversationId takes precedence, and isBattleModeFork disables parentReferences
+  assert.equal(
+    usageCore.getForkParentId(
+      { forkParentConversationId: 'explicit-parent' },
+      'child-1',
+      sideTraj.trajectory
+    ),
+    'explicit-parent'
+  );
+  assert.equal(
+    usageCore.getForkParentId(
+      { trajectoryMetadata: { isBattleModeFork: true } },
+      'child-1',
+      sideTraj.trajectory
+    ),
+    ''
+  );
+});

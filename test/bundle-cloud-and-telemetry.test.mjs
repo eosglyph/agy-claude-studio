@@ -4075,3 +4075,247 @@ test('ensurePersistentUsageCacheLoaded mirrors disk-hydrated records to localSto
   assert.equal(Object.hasOwn(parsed8, preTombId), false, 'P2-06: tombstoned record removed from localStorage');
   assert.equal(h8.runtime.usageRecords.has(preTombId), false, 'P2-06: tombstoned record stays evicted from memory after combined save');
 });
+
+test('orphanLocal side-question upgrades to full trajectory on rootCallKey collision (forward, reverse, and pre-fix migration) while independent orphan stays lightOnly', async (t) => {
+  const tmpDir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ag-cs-side-q-')));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const cacheFile = path.join(tmpDir, 'usage-cache.json');
+
+  const parentId = '5f9e95bd-890a-41a2-b228-5e05579b8ab3';
+  const sideId = '5a429dba-a917-4481-bae1-f81aa4181fda';
+  const indepOrphanId = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+  const preSec = Math.floor(Date.UTC(2026, 11, 21, 10, 0, 0) / 1000);
+  const sideSec = Math.floor(Date.UTC(2026, 11, 22, 12, 39, 1) / 1000);
+  const indepSec = Math.floor(Date.UTC(2026, 11, 21, 15, 0, 0) / 1000);
+
+  // 1. sanitizeUsageCacheRecord preserves valid rootCallKey and drops invalid whitespace keys
+  await cdp.mergeAndSaveUsageCache({
+    upsert: {
+      [parentId]: {
+        cascadeId: parentId,
+        stepCount: 10,
+        summaryStepCount: 10,
+        lastModifiedSec: preSec,
+        subagent: false,
+        calls: 1,
+        rootCallKey: 'rid:resp_parent_001',
+        days: { '2026-12-21': { calls: 1, input: 1000, output: 100, cacheRead: 9000, cacheWrite: 0, total: 10100, hours: Array(24).fill(0), models: {} } },
+      },
+      [indepOrphanId]: {
+        cascadeId: indepOrphanId,
+        stepCount: 0,
+        summaryStepCount: 0,
+        lastModifiedSec: indepSec,
+        subagent: false,
+        calls: 1,
+        rootCallKey: 'invalid key with spaces',
+        days: { '2026-12-21': { calls: 1, input: 500, output: 50, cacheRead: 0, cacheWrite: 0, total: 550, hours: Array(24).fill(0), models: {} } },
+      },
+    },
+  }, cacheFile);
+  const savedDisk = cdp.readUsageCache(cacheFile);
+  assert.equal(savedDisk[parentId]?.rootCallKey, 'rid:resp_parent_001');
+  assert.equal(savedDisk[indepOrphanId]?.rootCallKey, undefined);
+
+  // 2. Reverse-order manual sync: side-question orphanLocal has NEWER mtime than archived parent (syncs first),
+  //    plus an independent orphanLocal with unique rootCallKey that must NEVER trigger full getCascadeTrajectory.
+  const fullCalls = [];
+  const lightCalls = [];
+  const svc = {
+    async getCascadeTrajectoryGeneratorMetadata({ cascadeId }) {
+      lightCalls.push(cascadeId);
+      if (cascadeId === sideId) {
+        return {
+          generatorMetadata: [
+            { stepIndices: [0], chatModel: { modelDisplayName: 'Gemini Neon', usage: { inputTokens: '5000', outputTokens: '500', cacheReadTokens: '90000', responseId: 'resp_shared_root_99' } } },
+            { stepIndices: [1], chatModel: { modelDisplayName: 'Gemini Neon', usage: { inputTokens: '1000', outputTokens: '200', cacheReadTokens: '95000', responseId: 'resp_side_own_100' } } },
+          ],
+        };
+      }
+      if (cascadeId === indepOrphanId) {
+        return {
+          generatorMetadata: [
+            { stepIndices: [0], chatModel: { modelDisplayName: 'Gemini Neon', usage: { inputTokens: '2000', outputTokens: '100', cacheReadTokens: '0', responseId: 'resp_unique_indep_77' } } },
+          ],
+        };
+      }
+      return { generatorMetadata: [] };
+    },
+    async getCascadeTrajectory({ cascadeId }) {
+      fullCalls.push(cascadeId);
+      if (cascadeId === parentId) {
+        return {
+          trajectory: {
+            cascadeId: parentId,
+            trajectoryType: 'CORTEX_TRAJECTORY_TYPE_CASCADE',
+            metadata: { createdAt: { seconds: String(preSec), nanos: 0 } },
+            steps: [{ metadata: { createdAt: { seconds: String(preSec), nanos: 0 } } }],
+            generatorMetadata: [
+              { stepIndices: [0], chatModel: { modelDisplayName: 'Gemini Neon', usage: { inputTokens: '5000', outputTokens: '500', cacheReadTokens: '90000', responseId: 'resp_shared_root_99' } } },
+            ],
+          },
+        };
+      }
+      if (cascadeId === sideId) {
+        return {
+          trajectory: {
+            cascadeId: sideId,
+            trajectoryType: 'CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION',
+            metadata: { createdAt: { seconds: String(sideSec), nanos: 0 } },
+            parentReferences: [
+              { referenceType: 'CORTEX_TRAJECTORY_REFERENCE_TYPE_FORK', conversationId: parentId, stepIndex: 0 },
+            ],
+            steps: [
+              { metadata: { createdAt: { seconds: String(preSec), nanos: 0 } } },
+              { metadata: { createdAt: { seconds: String(sideSec + 3), nanos: 0 } } },
+            ],
+            generatorMetadata: [
+              { stepIndices: [0], chatModel: { modelDisplayName: 'Gemini Neon', usage: { inputTokens: '5000', outputTokens: '500', cacheReadTokens: '90000', responseId: 'resp_shared_root_99' } } },
+              { stepIndices: [1], chatModel: { modelDisplayName: 'Gemini Neon', usage: { inputTokens: '1000', outputTokens: '200', cacheReadTokens: '95000', responseId: 'resp_side_own_100' } } },
+            ],
+          },
+        };
+      }
+      throw new Error(`must not call full getCascadeTrajectory for independent orphan ${cascadeId}`);
+    },
+  };
+
+  const summaries = {
+    [parentId]: { stepCount: 5, createdTime: { seconds: String(preSec), nanos: 0 }, lastModifiedTime: { seconds: String(preSec), nanos: 0 }, status: 1, annotations: { archived: true } },
+  };
+  const { sandbox, body } = createPassiveQuotaSandbox({});
+  const { document, localStorage: storage } = sandbox;
+  const visibility = new EventTarget();
+  document.addEventListener = visibility.addEventListener.bind(visibility);
+  document.removeEventListener = visibility.removeEventListener.bind(visibility);
+  const home = body.appendChild(document.createElement('div'));
+  home.className = 'agy-home';
+  home.appendChild(document.createElement('div')).setAttribute('data-testid', 'home-greeting');
+  let rt = null;
+  const mockWin = {
+    __agCsSideTest: (raw) => {
+      const msg = JSON.parse(raw);
+      queueMicrotask(() => {
+        if (msg.action === 'usageCacheLoad') {
+          rt?.onUsageCacheResult({ requestId: msg.requestId, action: 'load', ok: true, records: {}, tombstones: {} });
+        } else if (msg.action === 'listLocalConversations') {
+          rt?.onUsageCacheResult({
+            requestId: msg.requestId,
+            action: 'listLocal',
+            ok: true,
+            complete: true,
+            files: [
+              { id: sideId, mtimeSec: sideSec + 3, size: 36 * 1024 * 1024 },
+              { id: indepOrphanId, mtimeSec: indepSec, size: 12 * 1024 * 1024 },
+            ],
+          });
+        } else if (msg.action === 'usageCacheSave') {
+          rt?.onUsageCacheResult({ requestId: msg.requestId, action: 'save', ok: true, count: Object.keys(msg.upsert || {}).length });
+        }
+      });
+    },
+  };
+  const { runtime } = rendererHarness({ svc, summaries, storage, usage: usageCore, dom: document, win: mockWin });
+  runtime.cfg.binding = '__agCsSideTest';
+  rt = runtime;
+  runtime.syncGreeting(true);
+  const btn = () => runtime.panelEl?.querySelector('.ag-cs-home-history-sync');
+  await waitForHistory(() => btn()?.textContent === 'Sync history (3)');
+  btn().dispatch('click');
+  await waitForHistory(() => runtime.usageRecords.get(sideId)?.forkParentId === parentId && runtime.usageRecords.has(indepOrphanId));
+  await new Promise((r) => setTimeout(r, 30));
+
+  assert.equal(fullCalls.includes(indepOrphanId), false, 'independent orphanLocal with unique rootCallKey stays on lightOnly');
+  assert.equal(fullCalls.includes(sideId), true, 'side-question orphanLocal upgrades to full trajectory once parent reveals shared rootCallKey');
+  assert.equal(runtime.usageRecords.get(sideId)?.subagent, true);
+  assert.equal(runtime.usageRecords.get(sideId)?.ownCalls, 1);
+
+  const agg = usageCore.aggregateUsageRollup(Array.from(runtime.usageRecords.values()), 'all', 0.0, true, new Date((sideSec + 60) * 1000));
+  // parent (95,500) + side own (96,200) + indepOrphan (2,100) = 193,800 (zero inherited double-counting!)
+  assert.equal(agg.tokens, 95500 + 96200 + 2100);
+  assert.equal(agg.calls, 3);
+  assert.equal(agg.sessions, 2, 'side-question does not inflate session count (parent + independent orphan = 2)');
+
+  // 3. Pre-fix v2.7.1 cache migration: cached unkeyed parent + stale unsplit orphanLocal (old homeVersion without v2)
+  const migFullCalls = [];
+  const migSvc = {
+    async getCascadeTrajectoryGeneratorMetadata({ cascadeId }) {
+      if (cascadeId === sideId) {
+        return {
+          generatorMetadata: [
+            { stepIndices: [0], chatModel: { modelDisplayName: 'Gemini Neon', usage: { inputTokens: '5000', outputTokens: '500', cacheReadTokens: '90000', responseId: 'resp_shared_root_99' } } },
+            { stepIndices: [1], chatModel: { modelDisplayName: 'Gemini Neon', usage: { inputTokens: '1000', outputTokens: '200', cacheReadTokens: '95000', responseId: 'resp_side_own_100' } } },
+          ],
+        };
+      }
+      return { generatorMetadata: [] };
+    },
+    async getCascadeTrajectory({ cascadeId }) {
+      migFullCalls.push(cascadeId);
+      return svc.getCascadeTrajectory({ cascadeId });
+    },
+  };
+  const preFixDisk = {
+    [parentId]: {
+      cascadeId: parentId,
+      stepCount: 5,
+      summaryStepCount: 5,
+      lastModifiedSec: preSec,
+      subagent: false,
+      calls: 1,
+      homeVersion: `5|${preSec}:0|1|false`,
+      days: { '2026-12-21': { calls: 1, input: 5000, output: 500, cacheRead: 90000, cacheWrite: 0, total: 95500, hours: Array(24).fill(0), models: {} } },
+    },
+    [sideId]: {
+      cascadeId: sideId,
+      stepCount: 0,
+      summaryStepCount: 0,
+      lastModifiedSec: sideSec + 3,
+      subagent: false,
+      orphanLocal: true,
+      calls: 2,
+      homeVersion: `0|${sideSec + 3}||false|${36 * 1024 * 1024}`,
+      days: { '2026-12-22': { calls: 2, input: 6000, output: 700, cacheRead: 185000, cacheWrite: 0, total: 191700, hours: Array(24).fill(0), models: {} } },
+    },
+  };
+  const { sandbox: migSb, body: migBody } = createPassiveQuotaSandbox({});
+  const migVis = new EventTarget();
+  migSb.document.addEventListener = migVis.addEventListener.bind(migVis);
+  migSb.document.removeEventListener = migVis.removeEventListener.bind(migVis);
+  const migHome = migBody.appendChild(migSb.document.createElement('div'));
+  migHome.className = 'agy-home';
+  migHome.appendChild(migSb.document.createElement('div')).setAttribute('data-testid', 'home-greeting');
+  let migRt = null;
+  const migWin = {
+    __agCsSideMig: (raw) => {
+      const msg = JSON.parse(raw);
+      queueMicrotask(() => {
+        if (msg.action === 'usageCacheLoad') {
+          migRt?.onUsageCacheResult({ requestId: msg.requestId, action: 'load', ok: true, records: preFixDisk, tombstones: {} });
+        } else if (msg.action === 'listLocalConversations') {
+          migRt?.onUsageCacheResult({
+            requestId: msg.requestId,
+            action: 'listLocal',
+            ok: true,
+            complete: true,
+            files: [{ id: sideId, mtimeSec: sideSec + 3, size: 36 * 1024 * 1024 }],
+          });
+        } else if (msg.action === 'usageCacheSave') {
+          migRt?.onUsageCacheResult({ requestId: msg.requestId, action: 'save', ok: true, count: Object.keys(msg.upsert || {}).length });
+        }
+      });
+    },
+  };
+  const { runtime: migRuntime } = rendererHarness({ svc: migSvc, summaries, storage: migSb.localStorage, usage: usageCore, dom: migSb.document, win: migWin });
+  migRuntime.cfg.binding = '__agCsSideMig';
+  migRt = migRuntime;
+  migRuntime.syncGreeting(true);
+  const migBtn = () => migRuntime.panelEl?.querySelector('.ag-cs-home-history-sync');
+  await waitForHistory(() => migBtn()?.textContent === 'Sync history (1)');
+  migBtn().dispatch('click');
+  await waitForHistory(() => migRuntime.usageRecords.get(sideId)?.forkParentId === parentId);
+  assert.deepEqual(migFullCalls, [sideId], 'pre-fix orphanLocal upgrades via full trajectory even when cached parent has no rootCallKey yet');
+  const migAgg = usageCore.aggregateUsageRollup(Array.from(migRuntime.usageRecords.values()), 'all', 0.0, true, new Date((sideSec + 60) * 1000));
+  assert.equal(migAgg.tokens, 95500 + 96200);
+  assert.equal(migAgg.sessions, 1);
+});
