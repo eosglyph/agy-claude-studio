@@ -177,13 +177,13 @@ function createHostSandbox() {
 test('cdp schema, validateConfigSetting, sanitizeConfig, v2->v3 migration, and config.example.json support unified glassEffect & sidebarGlassOpacity', () => {
   assert.equal(cdp.DEFAULT_CONFIG.glassEffect, true);
   assert.equal(cdp.DEFAULT_CONFIG.sidebarGlass, undefined);
-  assert.equal(cdp.DEFAULT_CONFIG.sidebarGlassOpacity, 100);
+  assert.equal(cdp.DEFAULT_CONFIG.sidebarGlassOpacity, 0);
   assert.equal(cdp.CONFIG_VALIDATORS.glassEffect, 'boolean');
   assert.equal(cdp.CONFIG_VALIDATORS.sidebarGlass, undefined);
 
   assert.equal(CONFIG_EXAMPLE.glassEffect, true);
   assert.equal(CONFIG_EXAMPLE.sidebarGlass, undefined);
-  assert.equal(CONFIG_EXAMPLE.sidebarGlassOpacity, 100);
+  assert.equal(CONFIG_EXAMPLE.sidebarGlassOpacity, 0);
 
   for (const valid of [0, 5, 72, 100]) {
     assert.equal(cdp.validateConfigSetting('sidebarGlassOpacity', valid), true, `accepts ${valid}`);
@@ -191,7 +191,7 @@ test('cdp schema, validateConfigSetting, sanitizeConfig, v2->v3 migration, and c
   }
   for (const invalid of [-1, 101, 50.5, '72', null, NaN]) {
     assert.equal(cdp.validateConfigSetting('sidebarGlassOpacity', invalid), false, `rejects ${String(invalid)}`);
-    assert.equal(cdp.sanitizeConfig({ sidebarGlassOpacity: invalid }).sidebarGlassOpacity, 100);
+    assert.equal(cdp.sanitizeConfig({ sidebarGlassOpacity: invalid }).sidebarGlassOpacity, 0);
   }
 
   // Legacy schema v2 -> v3 migration:

@@ -390,9 +390,9 @@ test('remote (cloud) conversation populates Token HUD, top bar, turn badges, and
     assert.match(statsBtn.textContent, /^2 轮 5 步 · 200 tok\/s · 101\.4k tok · 80% 缓存$/);
     // Ring stays in quota mode (72%) while Top HUD bar consistently shows context % & 1.05M window!
     assert.equal(ringBtn.querySelector('span')?.textContent, '72%');
-    assert.ok(topBar.innerHTML.includes('剩余 95%'), `Expected top bar context remaining 95%, got ${topBar.innerHTML}`);
+    assert.ok(topBar.innerHTML.includes('已用 5%'), `Expected top bar context used 5%, got ${topBar.innerHTML}`);
     assert.ok(topBar.innerHTML.includes('/ 1.05M'), `Expected top bar 1.05M window, got ${topBar.innerHTML}`);
-    assert.ok(topBar.innerHTML.includes('已用 54.3K'), `Expected top bar used 54.3K, got ${topBar.innerHTML}`);
+    assert.ok(topBar.innerHTML.includes('剩余 994.3K'), `Expected top bar remaining 994.3K, got ${topBar.innerHTML}`);
     assert.ok(topBar.innerHTML.includes('缓存 80%'), `Expected top bar cache 80%, got ${topBar.innerHTML}`);
 
     // Per-turn badges mount on BOTH turns even with prefixed v1/default/jetski_remote_agents_3p/ Fiber cascadeId!

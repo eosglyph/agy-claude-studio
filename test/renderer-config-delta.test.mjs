@@ -573,8 +573,8 @@ test('D11–D20: default recovery, numeric 0, selector reset, skip-step invarian
       ...cdp.DEFAULT_CONFIG,
       palette: 'obsidian',
       glassEffect: false,
-      compactChatLayout: true,
-      sidebarGlassOpacity: 0,
+      compactChatLayout: false,
+      sidebarGlassOpacity: 100,
       pinnedToolbarPlugins: [],
       i18nIgnoreSelectors: ['.ignore-target'],
     };
@@ -582,23 +582,23 @@ test('D11–D20: default recovery, numeric 0, selector reset, skip-step invarian
     const initCfg = dom.sandbox.__agClaudeStudio.getState().cfg;
     assert.equal(initCfg.palette, 'obsidian');
     assert.equal(initCfg.glassEffect, false);
-    assert.equal(initCfg.compactChatLayout, true);
-    assert.equal(initCfg.sidebarGlassOpacity, 0);
+    assert.equal(initCfg.compactChatLayout, false);
+    assert.equal(initCfg.sidebarGlassOpacity, 100);
     assert.deepEqual(plain(initCfg.pinnedToolbarPlugins), []);
     assert.equal(label.textContent, 'Settings', 'D17: ignored selector keeps original text');
 
-    // D15: 100 -> 0 -> 100 explicit check (0 must be serialized in delta)
-    const zeroDelta = extractDeltaPayload(cdp.buildConfigScriptExpression({ ...cdp.DEFAULT_CONFIG, sidebarGlassOpacity: 0 }, hash, EMPTY_RUNTIME));
-    assert.equal(zeroDelta.sidebarGlassOpacity, 0);
+    // D15: non-default numeric value serialized in delta, and numeric 0 default recovery works cleanly
+    const nonZeroDelta = extractDeltaPayload(cdp.buildConfigScriptExpression({ ...cdp.DEFAULT_CONFIG, sidebarGlassOpacity: 72 }, hash, EMPTY_RUNTIME));
+    assert.equal(nonZeroDelta.sidebarGlassOpacity, 72);
 
-    // Recover all back to defaults
+    // Recover all back to defaults (including numeric 0 for sidebarGlassOpacity)
     const restoreScript = cdp.buildConfigScriptExpression(cdp.DEFAULT_CONFIG, hash, EMPTY_RUNTIME);
     assert.equal(dom.run(restoreScript)?.status, 'refreshed');
     const recCfg = plain(dom.sandbox.__agClaudeStudio.getState().cfg);
     assert.equal(recCfg.palette, 'claude'); // D12
     assert.equal(recCfg.glassEffect, true); // D13
-    assert.equal(recCfg.compactChatLayout, false); // D14
-    assert.equal(recCfg.sidebarGlassOpacity, 100); // D15
+    assert.equal(recCfg.compactChatLayout, true); // D14
+    assert.equal(recCfg.sidebarGlassOpacity, 0); // D15
     assert.deepEqual(recCfg.pinnedToolbarPlugins, [...cdp.DEFAULT_CONFIG.pinnedToolbarPlugins]); // D16
     assert.deepEqual(recCfg.i18nIgnoreSelectors, []); // D17
     assert.equal(label.textContent, '设置', 'D17: clearing ignore selector resumes translation');

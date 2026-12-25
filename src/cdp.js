@@ -147,7 +147,7 @@ const DEFAULT_CONFIG = {
   palette: 'claude',
   paletteFollowSystem: false,
   glassEffect: true,
-  sidebarGlassOpacity: 100,
+  sidebarGlassOpacity: 0,
   homeLayout: 'studio',
   homeRipple: true,
   composerRestyle: true,
@@ -170,20 +170,20 @@ const DEFAULT_CONFIG = {
   turnBadgeHeatBar: false,
   turnBadgeHeatMode: 'default',
   hudTopBar: true,
-  hudTopBarMode: 'remaining',
+  hudTopBarMode: 'used',
   hudTopBarQuota: true,
   hudTopBarQuotaLabel: 'window',
   hudBottomBar: false,
   hudRimProgress: false,
   hudPolish: true,
   effortSliderStyle: 'chatgpt',
-  effortDockPill: false,
+  effortDockPill: true,
   effortAccent: true,
   smoothCaret: true,
   sidebarRestyle: true,
   sidebarCompact: true,
   sidebarPolish: true,
-  sidebarEmptyCollapse: false,
+  sidebarEmptyCollapse: true,
   sidebarExtensionsSection: false,
   placeholderStyle: 'studio',
   compactEnhance: true,
@@ -192,14 +192,14 @@ const DEFAULT_CONFIG = {
   compactCustomText: '',
   periodicSelector: true,
   orchestratorSwitch: true,
-  orchestratorCompactIcon: false,
+  orchestratorCompactIcon: true,
   pluginPageTranslate: true,
   fileLinkContextMenu: true,
   imageContextMenu: true,
   pluginCardContextMenu: true,
   fileTreeContextMenu: true,
   smartRenameMenu: true,
-  compactChatLayout: false,
+  compactChatLayout: true,
   windowUnreadBadge: true,
   conversationFork: true,
   thoughtTranslate: true,
@@ -477,6 +477,8 @@ function sanitizeConfig(raw) {
   if (raw.workingDots === undefined) dormantDefaults.workingDots = false;
   if (raw.sidebarPolish === undefined) dormantDefaults.sidebarPolish = false;
   if (raw.windowUnreadBadge === undefined) dormantDefaults.windowUnreadBadge = false;
+  if (raw.compactChatLayout === undefined) dormantDefaults.compactChatLayout = false;
+  if (raw.sidebarEmptyCollapse === undefined) dormantDefaults.sidebarEmptyCollapse = false;
   if (Object.keys(dormantDefaults).length > 0 && isAllFeaturesDisabled({ ...out, ...dormantDefaults })) {
     Object.assign(out, dormantDefaults);
   }
@@ -539,6 +541,8 @@ function upgradePersistedConfig(raw) {
     (raw?.workingDots === undefined && config.workingDots === false) ||
     (raw?.sidebarPolish === undefined && config.sidebarPolish === false) ||
     (raw?.windowUnreadBadge === undefined && config.windowUnreadBadge === false) ||
+    (raw?.compactChatLayout === undefined && config.compactChatLayout === false) ||
+    (raw?.sidebarEmptyCollapse === undefined && config.sidebarEmptyCollapse === false) ||
     (raw?.turnBadgeHeatBar === undefined && config.turnBadgeHeatBar === true);
   if (prevSchema < 2) {
     // Schema v2: independent 3-column Claude Studio dock no longer blocks browser/files/terminal,

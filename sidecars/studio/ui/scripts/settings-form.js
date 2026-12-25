@@ -197,7 +197,8 @@
         key === 'thoughtTranslate' || key === 'toolbarPluginPin' || key === 'workedForSummary' ||
         key === 'conversationFork' || key === 'quotaAutoRetry' || key === 'compactEnhance' ||
         key === 'geminiLoader' || key === 'workingDots' || key === 'turnBadges' || key === 'hudTopBarQuota' ||
-        key === 'smartRenameMenu' || key === 'hudPolish' || key === 'sidebarPolish' || key === 'windowUnreadBadge'
+        key === 'smartRenameMenu' || key === 'hudPolish' || key === 'sidebarPolish' || key === 'windowUnreadBadge' ||
+        key === 'effortDockPill' || key === 'orchestratorCompactIcon' || key === 'compactChatLayout' || key === 'sidebarEmptyCollapse'
       ) return cfg[key] !== false;
       if (key === 'pinRightPane') return getEffectivePinRightPane(cfg) === 'studio';
       if (key === 'nativeContextRing') return cfg[key] !== 'hide' && cfg[key] !== false;
@@ -214,7 +215,7 @@
       if (key === 'footerLayout') return cfg.footerLayout === 'centered' ? 'centered' : 'compact';
       if (key === 'ringOrder') return cfg.ringOrder === 'studio-left' ? 'studio-left' : 'native-left';
       if (key === 'quotaCycleMode') return ['auto', '5h', 'weekly'].includes(cfg.quotaCycleMode) ? cfg.quotaCycleMode : 'auto';
-      if (key === 'hudTopBarMode') return cfg.hudTopBarMode || 'remaining';
+      if (key === 'hudTopBarMode') return cfg.hudTopBarMode || 'used';
       if (key === 'hudTopBarQuotaLabel') return cfg.hudTopBarQuotaLabel === 'reset' ? 'reset' : 'window';
       if (key === 'turnBadgeHeatMode') return cfg.turnBadgeHeatMode === 'context' ? 'context' : 'default';
       if (key === 'ringMode') {
@@ -562,7 +563,7 @@
         cfg.sidebarGlass === false &&
         (!Number.isInteger(cfg.configSchemaVersion) || cfg.configSchemaVersion < 3);
       const rawOp = isLegacyV2Solid ? 100 : Number(cfg.sidebarGlassOpacity);
-      const curOpacity = Number.isInteger(rawOp) ? Math.max(0, Math.min(100, rawOp)) : 100;
+      const curOpacity = Number.isInteger(rawOp) ? Math.max(0, Math.min(100, rawOp)) : 0;
       const shouldHideDesc = HIDE_DESC_KEYS.has('sidebarGlassOpacity');
       const rangeRow = document.createElement('div');
       rangeRow.className = 'row is-stacked is-attached-sub' + (shouldHideDesc ? ' is-compact-row' : '');
@@ -1427,7 +1428,7 @@
               chipRow.setAttribute('aria-label', labelText);
 
               // Chip 1: Cycle hudTopBarMode (remaining <-> used)
-              const curMode = cfg.hudTopBarMode === 'used' ? 'used' : 'remaining';
+              const curMode = cfg.hudTopBarMode === 'remaining' ? 'remaining' : 'used';
               const modeDef = t.items?.hudTopBarMode;
               const modeTitle = modeDef?.[0] || 'hudTopBarMode';
               const modeDesc = modeDef?.[1] || '';
@@ -1447,7 +1448,7 @@
               modeBtn.appendChild(modeIcon);
               modeBtn.addEventListener('click', () => {
                 const latestCfg = typeof getEffectiveConfig === 'function' ? getEffectiveConfig() : currentConfig;
-                const latestMode = latestCfg?.hudTopBarMode === 'used' ? 'used' : 'remaining';
+                const latestMode = latestCfg?.hudTopBarMode === 'remaining' ? 'remaining' : 'used';
                 void saveOne('hudTopBarMode', latestMode === 'used' ? 'remaining' : 'used');
               });
               chipRow.appendChild(modeBtn);
