@@ -829,7 +829,7 @@
     setHtmlAttr('data-ag-cs-sidebar-compact', runtime.cfg.sidebarCompact === true ? 'on' : 'off');
     const sidebarGlassOpacity = Number.isInteger(runtime.cfg.sidebarGlassOpacity)
       ? Math.max(0, Math.min(100, runtime.cfg.sidebarGlassOpacity))
-      : 100;
+      : 0;
     const sidebarGlassMode =
       runtime.cfg.glassEffect !== false && sidebarGlassOpacity < 100
         ? 'frosted'

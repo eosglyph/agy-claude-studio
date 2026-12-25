@@ -180,7 +180,7 @@
       }
       if (groupId === 'efficiency') {
         const flags = [
-          cfg.compactChatLayout === true,
+          cfg.compactChatLayout !== false,
           cfg.stepTimelineStyle !== 'off',
           isAnyContextMenuOn(cfg),
           cfg.compactEnhance !== false,
@@ -193,7 +193,7 @@
         const flags = [
           Boolean(cfg.sidebarCompact),
           cfg.sidebarPolish !== false,
-          cfg.sidebarEmptyCollapse === true,
+          cfg.sidebarEmptyCollapse !== false,
           cfg.logoInk !== 'host',
           Boolean(cfg.composerRestyle) && cfg.placeholderStyle !== 'host',
           cfg.effortSliderStyle === 'claude' && cfg.effortAccent !== false,

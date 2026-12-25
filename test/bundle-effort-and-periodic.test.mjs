@@ -935,7 +935,7 @@ test('model selector partitions name from effort pill without duplicate sparkle,
   sandbox.globalThis = sandbox;
 
   try {
-    const res = vm.runInNewContext(cdp.buildInjectExpression(cdp.DEFAULT_CONFIG), sandbox);
+    const res = vm.runInNewContext(cdp.buildInjectExpression({ ...cdp.DEFAULT_CONFIG, effortDockPill: false }), sandbox);
     assert.equal(res.status, 'ok', JSON.stringify(res));
 
     // 1. Real Antigravity DOM (bare TextNode + child effort span) sets data-ag-cs-has-effort & --ag-cs-effort-cut
@@ -993,7 +993,7 @@ test('model selector partitions name from effort pill without duplicate sparkle,
     assert.equal(sandbox.window.__agClaudeStudio.getState().hasPeriodicSelector, false);
 
     // 5. Disabling periodicSelector restores native menu, while keeping effort badge independent
-    sandbox.window.__agClaudeStudio.refreshConfig({ ...cdp.DEFAULT_CONFIG, effortSlider: true, periodicSelector: false });
+    sandbox.window.__agClaudeStudio.refreshConfig({ ...cdp.DEFAULT_CONFIG, effortDockPill: false, effortSlider: true, periodicSelector: false });
     assert.equal(footer.querySelector('.ag-cs-periodic-trigger'), null, 'no sparkle trigger when periodicSelector is false');
     labelWrap.dispatchEvent({ type: 'click', button: 0 });
     assert.equal(nativeMenuOpens, 2, 'native model menu works normally when periodicSelector is false');
@@ -1006,7 +1006,7 @@ test('model selector partitions name from effort pill without duplicate sparkle,
     // 6. Model without effort badge clears data-ag-cs-has-effort and --ag-cs-effort-cut
     effortSpan.remove();
     labelWrap.textContent = 'Gemini 3.8 Flash';
-    sandbox.window.__agClaudeStudio.refreshConfig({ ...cdp.DEFAULT_CONFIG, periodicSelector: true });
+    sandbox.window.__agClaudeStudio.refreshConfig({ ...cdp.DEFAULT_CONFIG, effortDockPill: false, periodicSelector: true });
     assert.equal(modelBtn.hasAttribute('data-ag-cs-has-effort'), false);
     assert.equal(modelBtn.style.getPropertyValue('--ag-cs-effort-cut'), '');
     assert.equal(modelBtn.querySelector('.ag-cs-effort-badge'), null);

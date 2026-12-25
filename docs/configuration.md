@@ -66,12 +66,12 @@ Each run sends a short conversation digest and title instructions to the lightwe
 | `palette` | `'claude'` \| `'claude-dark'` \| `'obsidian'` \| `'obsidian-dark'` \| `'host'` | `'claude'` | 先选 Claude、黑曜石或原生主题。固定深色带 `-dark` 后缀。原生主题由 Antigravity 控制。 / Choose Claude, Obsidian or Native. The `-dark` suffix records the manual dark setting. |
 | `paletteFollowSystem` | `boolean` | `false` | Claude 和黑曜石的「外观」可选跟随系统（同步 Antigravity 当前明暗，无宿主信号时回退操作系统外观）、浅色或深色。选择浅色或深色即单独覆盖。 / For Claude and Obsidian, choose System (syncs with Antigravity’s resolved light/dark theme, with OS fallback), Light or Dark under Appearance. Selecting Light or Dark overrides it independently. |
 | `glassEffect` | `boolean` | `true` | 毛玻璃质感、浮层与侧边栏半透明基础开关 / Frosted glass & translucent chrome |
-| `sidebarGlassOpacity` | `number` (`0`–`100`) | `100` | 侧边栏不透明度（`100` 实色、`<100` 半透明磨砂、`0` 壁纸透底） / Sidebar opacity (`0` = full wallpaper passthrough) |
+| `sidebarGlassOpacity` | `number` (`0`–`100`) | `0` | 侧边栏不透明度（`100` 实色、`<100` 半透明磨砂、`0` 壁纸透底） / Sidebar opacity (`0` = full wallpaper passthrough) |
 | `homeLayout` | `'studio'` \| `'classic'` \| `'off'` | `'studio'` | 新会话首页布局 / New conversation home layout |
 | `homeRipple` | `boolean` | `true` | 首页字符矩阵交互水波纹 / Interactive ASCII wave ripple on home screen |
 | `sidebarRestyle` | `boolean` | `true` | 侧边栏重塑与视觉统一 / Claude-style sidebar restyling |
 | `sidebarPolish` | `boolean` | `true` | 项目树导引线、高亮当前对话所属项目（位于「细节微调清单」） / Project guides and active project highlight (under Fine-Tuning) |
-| `sidebarEmptyCollapse` | `boolean` | `false` | 启用后空项目占位行默认折叠，点击标题展开 / Hide empty project placeholders until the heading is clicked |
+| `sidebarEmptyCollapse` | `boolean` | `true` | 启用后空项目占位行默认折叠，点击标题展开 / Hide empty project placeholders until the heading is clicked |
 | `sidebarExtensionsSection` | `boolean` | `false` | 实验室功能：在左侧栏添加 `Chat` 入口，点击用宿主内置浏览器打开 Gemini 网页版 / Labs: add a `Chat` entry in the left sidebar to open Gemini web in the host built-in browser |
 | `sidebarCompact` | `boolean` | `true` | 侧边栏紧凑行距 / Compact sidebar spacing |
 | `composerRestyle` | `boolean` | `true` | 极简输入框重塑（关闭时完全隔离原生布局） / Minimalist composer (`false` isolates stock layout) |
@@ -89,9 +89,9 @@ Each run sends a short conversation digest and title instructions to the lightwe
 | `conversationFork` | `boolean` | `true` | 会话分支增强：补充左侧栏分支标识与 `(Fork)` 命名区分，原生未开放时自动补齐消息分支按钮（位于「细节微调清单」） / Conversation fork enhancements: sidebar lineage badges, `(Fork)` title suffixes, and fallback reply fork button (under Fine-Tuning) |
 | `periodicSelector` | `boolean` | `true` | Gemini 4 元素周期表模型选择器 / Gemini 4 Periodic Table model picker |
 | `orchestratorSwitch` | `boolean` | `true` | 底栏编排模式（Orchestrator）快捷开关 / Composer Orchestrator quick switch |
-| `orchestratorCompactIcon` | `boolean` | `false` | *(需开启编排开关与 Claude 风格输入框)* 底栏折叠编排前缀文字并显示线性轨道图标 / Compact Orchestrator label with orbit icon (requires Orchestrator switch & Claude Composer Style) |
+| `orchestratorCompactIcon` | `boolean` | `true` | *(需开启编排开关与 Claude 风格输入框)* 底栏折叠编排前缀文字并显示线性轨道图标 / Compact Orchestrator label with orbit icon (requires Orchestrator switch & Claude Composer Style) |
 | `effortSliderStyle` | `'chatgpt'` \| `'claude'` \| `'off'` | `'chatgpt'` | 60fps 思考强度滑块（星云 / 5 行像素点阵 / 保留原生） / Effort slider style (`'off'` keeps native) |
-| `effortDockPill` | `boolean` | `false` | *(需开启滑块与输入框重排)* 将思考等级停靠为独立胶囊，保持原生模型名干净 / Dock reasoning effort as a separate pill |
+| `effortDockPill` | `boolean` | `true` | *(需开启滑块与输入框重排)* 将思考等级停靠为独立胶囊，保持原生模型名干净 / Dock reasoning effort as a separate pill |
 | `effortAccent` | `boolean` | `true` | 思考强度滑块色阶高亮 / Effort slider accent color scale |
 | `compactEnhance` | `boolean` | `true` | `/compact` 与 `/btw` 增强开关 / Enable `/compact` presets & `/btw` token swaps |
 | `compactPill` | `boolean` | `true` | *(需开启 `compactEnhance`)* 与底栏圆环合体为常驻连体 `/compact` 纯图标动效胶囊（与顶部上下文条解耦） / Unified icon-only `/compact` animated capsule docked onto the footer ring by default (decoupled from top HUD bar) |
@@ -101,7 +101,7 @@ Each run sends a short conversation digest and title instructions to the lightwe
 | `imageContextMenu` | `boolean` | `true` | 对话图片右键菜单 / Chat image context menu |
 | `pluginCardContextMenu` | `boolean` | `true` | 已识别的已安装插件卡片右键菜单 / Recognized installed plugin card menu |
 | `fileTreeContextMenu` | `boolean` | `true` | 已识别的右侧文件树右键菜单 / Recognized right-side file tree menu |
-| `compactChatLayout` | `boolean` | `false` | 缩短对话消息间距，保留列表和代码排版 / Reduce chat spacing without changing lists or code |
+| `compactChatLayout` | `boolean` | `true` | 缩短对话消息间距，保留列表和代码排版 / Reduce chat spacing without changing lists or code |
 | `windowUnreadBadge` | `boolean` | `true` | 标题栏显示后台完成数，聚焦即清除；开启 Windows「合并任务栏按钮并隐藏标签」时任务栏无法显示（位于「细节微调清单」） / Title count for chats completed in the background (hidden in Windows taskbar if "Combine taskbar buttons and hide labels" is enabled; under Fine-Tuning) |
 | `quotaAutoRetry` | `boolean` | `true` | 配额耗尽自动重试（支持退避重试与 Claude 风格限额卡片） / Quota exhaustion auto-retry & unified card |
 | `smoothCaret` | `boolean` | `true` | 中文输入法友好的丝滑打字光标 / CJK-friendly smooth typing caret |
@@ -128,7 +128,7 @@ Each run sends a short conversation digest and title instructions to the lightwe
 | `turnBadgeHeatBar` | `boolean` | `false` | *(需开启 `#T` 徽章)* 在每轮 `#T` 徽章底部显示 2px 热力条（升级前已开启 `hudPolish` 且未显式配置此键时自动保留开启） / Show a 2px bottom heat bar under `#T` badges (legacy `hudPolish: true` configs preserve `true` on upgrade) |
 | `turnBadgeHeatMode` | `'default'` \| `'context'` | `'default'` | *(需开启轮次热力条)* 热力条计算方式：`default`（本轮相对消耗权重）或 `context`（本轮累计上下文占模型窗口上限比例） / Heat bar formula: `default` (relative turn load) or `context` (context window share) |
 | `hudTopBar` | `boolean` | `true` | *(需开启总开关)* 顶部精简上下文/配额状态条 / Top HUD bar |
-| `hudTopBarMode` | `'remaining'` \| `'used'` | `'remaining'` | 顶部 HUD 百分比展示口径（剩余 / 已用） / Top HUD percentage mode |
+| `hudTopBarMode` | `'remaining'` \| `'used'` | `'used'` | 顶部 HUD 百分比展示口径（剩余 / 已用） / Top HUD percentage mode |
 | `hudTopBarQuota` | `boolean` | `true` | 顶部 HUD 同步显示 5h / 7d 配额胶囊 / Show 5h / 7d quota pills in top HUD |
 | `hudTopBarQuotaLabel` | `'window'` \| `'reset'` | `'window'` | 顶部配额标签显示周期或重置倒计时（如 `12% 2h12m`）；没有未来重置时间时保留原标签。 / Show the quota window or time until reset in the top HUD. Keep the usual label if no future reset is known. |
 | `hudBottomBar` | `boolean` | `false` | *(需开启总开关)* 底部统计条 / Bottom HUD bar |

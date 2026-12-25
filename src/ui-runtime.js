@@ -11,6 +11,7 @@
   const STORAGE_SETTINGS_KEY = 'agClaudeStyle.settings.v1';
   const STORAGE_FILE_CFG_KEY = 'agClaudeStyle.lastFileConfig.v1';
   const STORAGE_DEFAULT_FLIP_KEY = 'agClaudeStyle.defaultFlipDormantV1';
+  const STORAGE_DEFAULT_FLIP_V2_KEY = 'agClaudeStyle.defaultFlipDormantV2';
   const TOOLBAR_PLUGIN_ICONS_KEY = 'agCsToolbarPluginIconsV1';
   const TOOLBAR_SIDECAR_ID_RE = /^[a-zA-Z0-9._-]+\/[a-zA-Z0-9._/-]+$/;
   const NON_LOCAL_SETTINGS = new Set([
@@ -156,6 +157,7 @@
         }
       } catch {}
       const defaultFlipMigrated = localStorage.getItem(STORAGE_DEFAULT_FLIP_KEY) === '1';
+      const defaultFlipV2Migrated = localStorage.getItem(STORAGE_DEFAULT_FLIP_V2_KEY) === '1';
       if (prevBaseJson && prevBaseJson !== baseJson) {
         // 3-way diff merge: only keys modified externally in config.json override saved UI state.
         let prevBase = {};
@@ -175,18 +177,32 @@
           return false;
         };
         const merged = { ...saved };
-        // Added defaults or the one-shot 3-key false -> true default-flip bundle must not wake a dormant local profile,
+        // Added defaults or one-shot multi-key false -> true default-flip bundles must not wake a dormant local profile,
         // while an explicit single-key edit before migration still wakes the runtime via normal 3-way merge.
-        const added = ['smartRenameMenu', 'workingDots', 'sidebarPolish', 'windowUnreadBadge'].filter(
+        const added = ['smartRenameMenu', 'workingDots', 'sidebarPolish', 'windowUnreadBadge', 'compactChatLayout', 'sidebarEmptyCollapse'].filter(
           key => prevBase[key] === undefined && saved[key] !== true && cleanBase[key] === true
         );
         const isDefaultFlipBundle = !defaultFlipMigrated
-          && ['sidebarPolish', 'windowUnreadBadge', 'hudPolish'].every(
+          && ['sidebarPolish', 'windowUnreadBadge'].every(
             key => prevBase[key] === false && cleanBase[key] === true
-          );
-        const flipped = isDefaultFlipBundle
-          ? ['sidebarPolish', 'windowUnreadBadge'].filter(key => saved[key] !== true)
+          )
+          && (prevBase.hudPolish === false || prevBase.hudPolish === undefined)
+          && cleanBase.hudPolish === true;
+        const v2ActiveFlips = !defaultFlipV2Migrated
+          ? ['compactChatLayout', 'sidebarEmptyCollapse'].filter(
+              key => prevBase[key] === false && cleanBase[key] === true && saved[key] !== true
+            )
           : [];
+        const hasV2CompanionFlip = v2ActiveFlips.length > 0 && (
+          ((prevBase.effortDockPill === false || prevBase.effortDockPill === undefined) && cleanBase.effortDockPill === true) ||
+          ((prevBase.orchestratorCompactIcon === false || prevBase.orchestratorCompactIcon === undefined) && cleanBase.orchestratorCompactIcon === true) ||
+          (prevBase.hudTopBarMode === 'remaining' && cleanBase.hudTopBarMode === 'used') ||
+          (prevBase.sidebarGlassOpacity === 100 && cleanBase.sidebarGlassOpacity === 0)
+        );
+        const flipped = [
+          ...(isDefaultFlipBundle ? ['sidebarPolish', 'windowUnreadBadge'].filter(key => saved[key] !== true) : []),
+          ...(hasV2CompanionFlip ? v2ActiveFlips : []),
+        ];
         const suppressed = [...new Set([...added, ...flipped])];
         if (suppressed.length) {
           const legacyBase = { ...prevBase };
@@ -209,6 +225,7 @@
           localStorage.setItem(STORAGE_SETTINGS_KEY, JSON.stringify(merged));
           localStorage.setItem(STORAGE_FILE_CFG_KEY, baseJson);
           if (!defaultFlipMigrated) localStorage.setItem(STORAGE_DEFAULT_FLIP_KEY, '1');
+          if (!defaultFlipV2Migrated) localStorage.setItem(STORAGE_DEFAULT_FLIP_V2_KEY, '1');
         } catch {}
         return finalize({ ...base, ...merged });
       }
@@ -220,6 +237,11 @@
       if (!defaultFlipMigrated) {
         try {
           localStorage.setItem(STORAGE_DEFAULT_FLIP_KEY, '1');
+        } catch {}
+      }
+      if (!defaultFlipV2Migrated) {
+        try {
+          localStorage.setItem(STORAGE_DEFAULT_FLIP_V2_KEY, '1');
         } catch {}
       }
       return finalize({ ...base, ...saved });

@@ -266,7 +266,7 @@
   const NON_MODEL_MENU_SEL =
     '[data-mention-menu], [data-slash-menu], [data-typeahead-menu], [data-lexical-typeahead-menu]';
   const MODEL_MENU_TESTID_SEL =
-    '[data-testid="model-selector-menu"], [data-testid="model-selector-popover"], [data-testid="model-selector-content"]';
+    '[data-testid="model-selector-panel"], [data-testid="model-selector-menu"], [data-testid="model-selector-popover"], [data-testid="model-selector-content"]';
   const MODEL_ITEM_TESTID_SEL =
     '[data-testid="model-selector-orchestrator"], [data-testid="model-selector-icon"], [data-testid^="model-selector-option"], [data-testid^="model-selector-item"]';
   const GENERIC_MENU_CONTAINER_SEL =

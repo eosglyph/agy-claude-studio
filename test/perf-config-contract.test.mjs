@@ -320,6 +320,7 @@ test('C1 & C4: disabled thoughtTranslate, compactEnhance, quotaAutoRetry, toolba
       compactEnhance: false,
       quotaAutoRetry: false,
       toolbarPluginPin: false,
+      orchestratorCompactIcon: false,
       homeLayout: 'off',
       mascot: 'off',
       usageStatsEnabled: false,
