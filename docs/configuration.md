@@ -20,6 +20,7 @@ Everyday preferences can be toggled live in **Claude Studio → Settings** and p
 | `notify-state.json` | 手机推送运行时状态记录 |
 | `smart-rename.json` | 自动重命名时机与标题文案，供手动和自动重命名共用 / Auto-rename timing and title prompts shared by manual and automatic runs |
 | `smart-rename/` | 临时会话标识、创建记录与重命名去重状态 / Temporary conversation IDs, pending creates and rename deduplication state |
+| `smart-rename/pending/` | 缺少宿主连接信息时暂存的待整理事件（仅含会话 ID、自动模式与 Stop 时间，最多 32 条，5 分钟过期） / Queued auto-rename metadata when Stop lacks host credentials (conversation ID, mode and stopTime only; max 32, 5-minute TTL) |
 | `smart-rename-last-error.json` | 最近一次自动重命名失败的诊断代码与时间 / Diagnostic code and time of the latest automatic rename failure |
 | `scripts.json` | 「工具」页自定义脚本列表（自定义脚本文件保存在 `scripts/ops/`） |
 | `i18n-packs/` | 按需下载并通过 SHA-256 校验的多语种离线语言包缓存 |
@@ -36,15 +37,19 @@ The **Main conversations only** push setting (`suppressChildNotifications` in `n
 
 Use **Settings → Efficiency → Show AI Rename in chat menus** to configure the manual menu and auto-rename timing independently. Automatic runs only apply to main conversations without a custom title, after the selected substantive turn completes successfully.
 
+如果 Stop Hook 缺少宿主连接信息，请在 5 分钟内打开 Studio 面板，让后台处理待办事件。超时后该次自动整理会跳过。
+
+If the Stop hook lacks host connection details, open Studio within 5 minutes so the Sidecar can process the pending request. Expired requests are skipped.
+
 | `smart-rename.json` 字段 / Field | 可选值 / Values | 默认值 / Default |
 | --- | --- | --- |
 | `autoMode` | `'off'`（关闭 / Disabled）, `'turn1'`, `'turn2'` | `'off'` |
 | `promptPreset` | `'verb'`（动宾 / Verb-object）, `'topic'`, `'concise_en'`, `'custom'` | `'verb'` |
 | `customPrompt` | 自定义标题要求，最多 1200 个字符 / Custom title instructions, up to 1,200 characters | `''` |
 
-每次生成会把精简对话摘要与标题要求交给宿主的 Hydrogen（`flash_lite`）临时会话，结果检查通过后写入源对话标题。临时会话使用宿主的工具权限。
+每次生成会把精简对话摘要与标题要求交给宿主的轻量模型（`flash_lite`）临时会话，结果检查通过后写入源对话标题。临时会话使用宿主的工具权限。
 
-Each run sends a short conversation digest and title instructions to Hydrogen (`flash_lite`) in a temporary host conversation. The title is applied after the result passes validation. The temporary conversation uses the host's tool permissions.
+Each run sends a short conversation digest and title instructions to the lightweight model (`flash_lite`) in a temporary host conversation. The title is applied after the result passes validation. The temporary conversation uses the host's tool permissions.
 
 ---
 
@@ -65,7 +70,7 @@ Each run sends a short conversation digest and title instructions to Hydrogen (`
 | `homeLayout` | `'studio'` \| `'classic'` \| `'off'` | `'studio'` | 新会话首页布局 / New conversation home layout |
 | `homeRipple` | `boolean` | `true` | 首页字符矩阵交互水波纹 / Interactive ASCII wave ripple on home screen |
 | `sidebarRestyle` | `boolean` | `true` | 侧边栏重塑与视觉统一 / Claude-style sidebar restyling |
-| `sidebarPolish` | `boolean` | `false` | 项目树导引线、高亮当前对话所属项目 / Project guides and active project highlight |
+| `sidebarPolish` | `boolean` | `true` | 项目树导引线、高亮当前对话所属项目（位于「细节微调清单」） / Project guides and active project highlight (under Fine-Tuning) |
 | `sidebarEmptyCollapse` | `boolean` | `false` | 启用后空项目占位行默认折叠，点击标题展开 / Hide empty project placeholders until the heading is clicked |
 | `sidebarExtensionsSection` | `boolean` | `false` | 实验室功能：在左侧栏添加 `Chat` 入口，点击用宿主内置浏览器打开 Gemini 网页版 / Labs: add a `Chat` entry in the left sidebar to open Gemini web in the host built-in browser |
 | `sidebarCompact` | `boolean` | `true` | 侧边栏紧凑行距 / Compact sidebar spacing |
@@ -81,7 +86,7 @@ Each run sends a short conversation digest and title instructions to Hydrogen (`
 | `stepTimelineStyle` | `'card'` \| `'guide'` \| `'off'` | `'card'` | 消息流思考与工具步骤视觉风格（卡片 / 导引线 / 原生） / Stream step visual style |
 | `workedForSummary` | `boolean` | `true` | 原生「已运行」折叠头右侧显示进度/工具/思考统计摘要 / Summary counts beside collapsed Worked-for header |
 | `smartRenameMenu` | `boolean` | `true` | 在侧栏对话菜单显示 AI 重命名 / Show AI Rename in sidebar conversation menus |
-| `conversationFork` | `boolean` | `true` | 消息级会话分支按钮与侧栏分支标记（宿主原生启用时自动退让） / Message-level conversation forking & badges |
+| `conversationFork` | `boolean` | `true` | 会话分支增强：补充左侧栏分支标识与 `(Fork)` 命名区分，原生未开放时自动补齐消息分支按钮（位于「细节微调清单」） / Conversation fork enhancements: sidebar lineage badges, `(Fork)` title suffixes, and fallback reply fork button (under Fine-Tuning) |
 | `periodicSelector` | `boolean` | `true` | Gemini 4 元素周期表模型选择器 / Gemini 4 Periodic Table model picker |
 | `orchestratorSwitch` | `boolean` | `true` | 底栏编排模式（Orchestrator）快捷开关 / Composer Orchestrator quick switch |
 | `orchestratorCompactIcon` | `boolean` | `false` | *(需开启编排开关与 Claude 风格输入框)* 底栏折叠编排前缀文字并显示线性轨道图标 / Compact Orchestrator label with orbit icon (requires Orchestrator switch & Claude Composer Style) |
@@ -89,6 +94,7 @@ Each run sends a short conversation digest and title instructions to Hydrogen (`
 | `effortDockPill` | `boolean` | `false` | *(需开启滑块与输入框重排)* 将思考等级停靠为独立胶囊，保持原生模型名干净 / Dock reasoning effort as a separate pill |
 | `effortAccent` | `boolean` | `true` | 思考强度滑块色阶高亮 / Effort slider accent color scale |
 | `compactEnhance` | `boolean` | `true` | `/compact` 与 `/btw` 增强开关 / Enable `/compact` presets & `/btw` token swaps |
+| `compactPill` | `boolean` | `true` | *(需开启 `compactEnhance`)* 与底栏圆环合体为常驻连体 `/compact` 纯图标动效胶囊（与顶部上下文条解耦） / Unified icon-only `/compact` animated capsule docked onto the footer ring by default (decoupled from top HUD bar) |
 | `compactPreset` | `'empty'` \| `'clean'` \| `'dev'` \| `'continue'` \| `'handoff'` \| `'ai'` \| `'custom'` | `'clean'` | `/compact` 默认预设指令（`'ai'` 先由当前模型生成定制方案并由确认卡片触发 `/compact`，会额外消耗一轮对话 Token；其余直接填入输入框，不自动发送） / Default `/compact` preset (`'ai'` drafts a tailored plan with the active model first, using an extra turn of tokens) |
 | `compactCustomText` | `string` | `''` | `compactPreset` 为 `'custom'` 时填入的自定义指令文本 / Custom `/compact` prompt text |
 | `fileLinkContextMenu` | `boolean` | `true` | 对话本地文件链接右键菜单（打开 / 资源管理器定位 / 复制路径） / Chat file-link right-click menu |
@@ -96,10 +102,10 @@ Each run sends a short conversation digest and title instructions to Hydrogen (`
 | `pluginCardContextMenu` | `boolean` | `true` | 已识别的已安装插件卡片右键菜单 / Recognized installed plugin card menu |
 | `fileTreeContextMenu` | `boolean` | `true` | 已识别的右侧文件树右键菜单 / Recognized right-side file tree menu |
 | `compactChatLayout` | `boolean` | `false` | 缩短对话消息间距，保留列表和代码排版 / Reduce chat spacing without changing lists or code |
-| `windowUnreadBadge` | `boolean` | `false` | 标题栏显示后台完成数，聚焦即清除 / Title count for chats completed in the background |
+| `windowUnreadBadge` | `boolean` | `true` | 标题栏显示后台完成数，聚焦即清除；开启 Windows「合并任务栏按钮并隐藏标签」时任务栏无法显示（位于「细节微调清单」） / Title count for chats completed in the background (hidden in Windows taskbar if "Combine taskbar buttons and hide labels" is enabled; under Fine-Tuning) |
 | `quotaAutoRetry` | `boolean` | `true` | 配额耗尽自动重试（支持退避重试与 Claude 风格限额卡片） / Quota exhaustion auto-retry & unified card |
 | `smoothCaret` | `boolean` | `true` | 中文输入法友好的丝滑打字光标 / CJK-friendly smooth typing caret |
-| `mascot` | `'crab'` \| `'off'` | `'crab'` | 像素小螃蟹 Clawd 桌面挂件 / Pixel Clawd mascot |
+| `mascot` | `'crab'` \| `'gemini'` \| `'off'` | `'crab'` | 输入框右上角的像素挂件 / Clawd or Gemini above the input |
 | `workingDots` | `boolean` | `true` | 对话运行状态行显示 Claude 六态语义圆点动画 / Claude 6-state semantic dot animation on live conversation status rows |
 
 ### 3. 侧栏、顶栏与用量配额 / Dock, Titlebar & Usage HUD
@@ -127,7 +133,7 @@ Each run sends a short conversation digest and title instructions to Hydrogen (`
 | `hudTopBarQuotaLabel` | `'window'` \| `'reset'` | `'window'` | 顶部配额标签显示周期或重置倒计时（如 `12% 2h12m`）；没有未来重置时间时保留原标签。 / Show the quota window or time until reset in the top HUD. Keep the usual label if no future reset is known. |
 | `hudBottomBar` | `boolean` | `false` | *(需开启总开关)* 底部统计条 / Bottom HUD bar |
 | `hudRimProgress` | `boolean` | `false` | *(需开启总开关)* 顶部环绕进度细条 / Top rim progress bar |
-| `hudPolish` | `boolean` | `false` | *(需开启总开关)* 线性图标底栏统计与徽章图标、75% 压缩刻度与占比底纹 / Linear footer & turn badge icons, 75% `/compact` tick & row fills |
+| `hudPolish` | `boolean` | `true` | *(需开启总开关)* 线性图标底栏统计与徽章图标、75% 压缩刻度与占比底纹（位于「细节微调清单」） / Linear footer & turn badge icons, 75% `/compact` tick & row fills (under Fine-Tuning) |
 
 ### 4. 翻译、更新与运行时 / Translation, Updates & Runtime
 
@@ -153,7 +159,11 @@ Selecting or saving a provider doesn’t test it. **Test** sends a fixed sample 
 
 ---
 
-## 小螃蟹 Clawd 互动速览 / Clawd Interactions
+## 像素挂件互动速览 / Mascot Interactions
+
+在 **设置 → 趣味动效 → 像素挂件** 中选择 **Clawd**（默认）、**Gemini** 或 **关闭**。两种外观支持相同的互动，切换后立即生效。
+
+Go to **Settings → Motion & Flair → Pixel mascot** and choose **Clawd** (default), **Gemini** or **Off**. Both skins support the same interactions and switch instantly.
 
 | 互动 / Action | 操作方式 / Trigger | 表现 / Behavior |
 | --- | --- | --- |
@@ -167,7 +177,7 @@ Selecting or saving a provider doesn’t test it. **Test** sends a fixed sample 
 
 ## Claude 语义圆点状态速览 / Claude Working Dots States
 
-可在 **设置 → 基础设置 → Claude 语义圆点**（**Settings → Basic Settings → Claude Working Dots**）开关。圆点挂载在对话流实时运行状态行左侧（与输入框右上角像素小螃蟹 `mascot` 相互独立、默认共存），通过 `seam → out → hub → in → loop` 状态机在不同动作间平滑过渡；对话空闲、窗口隐藏时零 `requestAnimationFrame` 占用，`prefers-reduced-motion` 下退化为静止姿态。参数化模型与过渡状态机改编自 `sentacraft/corner-dots`（MIT License）。
+可在 **设置 → 趣味动效 → Claude 语义圆点**（**Settings → Motion & Flair → Claude Working Dots**）开关。圆点挂载在对话流实时运行状态行左侧（与输入框右上角像素挂件 `mascot` 相互独立、默认共存），通过 `seam → out → hub → in → loop` 状态机在不同动作间平滑过渡；对话空闲、窗口隐藏时零 `requestAnimationFrame` 占用，`prefers-reduced-motion` 下退化为静止姿态。参数化模型与过渡状态机改编自 `sentacraft/corner-dots`（MIT License）。
 
 | 状态 / State | 圆点数 / Dots | 周期 / Period | 动效形态 / Motion | 对应 Antigravity 运行步骤与状态文案 / Triggers |
 | --- | --- | --- | --- | --- |

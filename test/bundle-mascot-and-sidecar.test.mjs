@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import cdp from '../src/cdp.js';
+import { matchesSelector } from './helpers/mock-dom.mjs';
 
 test('Q&A takeover card, side-question panel, and running tasks clear Clawd mascot without double spacing', async () => {
   const timers = new Set();
@@ -218,7 +219,7 @@ test('Q&A takeover card, side-question panel, and running tasks clear Clawd masc
     // 2. When queued message is also present, queuedWrap takes the 46px clearance and takeoverWrap avoids double spacing
     const queuedItem = makeEl('div', { text: '排队中的消息' });
     queuedWrap.appendChild(queuedItem);
-    sandbox.window.__agClaudeStudio.refreshConfig(cdp.DEFAULT_CONFIG);
+    sandbox.window.__agClaudeStudio.refreshConfig({ ...cdp.DEFAULT_CONFIG, mascot: 'gemini' });
     assert.equal(queuedWrap.getAttribute('data-ag-cs-queued'), '1');
     assert.equal(queuedWrap.style.getPropertyValue('margin-bottom'), '8px');
     assert.equal(takeoverWrap.hasAttribute('data-ag-cs-takeover'), false);
@@ -928,7 +929,15 @@ test('syncCrab falls back to scoped DOM running signal when trajectory cache lag
       removeEventListener() {},
       getContext() { return null; },
       getBoundingClientRect() { return { left: 0, top: 0, right: 640, bottom: 40, width: 640, height: 40 }; },
-      animate() { return { cancel() {}, finished: Promise.resolve() }; },
+      animate(keyframes) {
+        const effect = {
+          keyframes,
+          setKeyframes(next) { this.keyframes = next; },
+          updateTiming(next) { this.duration = next.duration; },
+        };
+        this.animation = { effect, cancel() {}, finished: Promise.resolve() };
+        return this.animation;
+      },
       closest(sel) { let cur = this; while (cur) { if (matchesChain(cur, sel)) return cur; cur = cur.parentElement; } return null; },
       querySelector(sel) { return this.querySelectorAll(sel)[0] || null; },
       querySelectorAll(sel) {
@@ -1070,6 +1079,26 @@ test('syncCrab falls back to scoped DOM running signal when trajectory cache lag
     sandbox.window.__agClaudeStudio.refreshConfig(cdp.DEFAULT_CONFIG);
     assert.equal(crab.getAttribute('data-animation'), 'thinking');
 
+    // Switching skins mid-animation updates both layers without replacing the player.
+    const strip = crab.querySelector('.ag-cs-crab-strip');
+    const animation = strip.animation;
+    const changeSkin = (mascot, urls) => {
+      const result = vm.runInNewContext(cdp.buildRefreshExpression({ ...cdp.DEFAULT_CONFIG, mascot }), sandbox);
+      assert.equal(result.status, 'refreshed');
+      assert.equal(card.querySelectorAll('.ag-cs-crab').length, 1);
+      assert.equal(card.querySelector('.ag-cs-crab-strip'), strip);
+      assert.equal(strip.animation, animation);
+      assert.equal(animation.effect.duration, sandbox.__agCsCrabAssets.CRAB_SHEETS.thinking.frames * 80);
+      const sheet = { box: urls.box || sandbox.__agCsCrabAssets.CRAB_SHEETS.thinking.box };
+      assert.equal(animation.effect.keyframes[9].transform, sandbox.__agCsMascotCore.frameOffset(sheet, 9, 1));
+      assert.equal(crab.getAttribute('data-mascot'), mascot);
+      assert.equal(crab.getAttribute('data-animation'), 'thinking');
+      assert.equal(crab.style.getPropertyValue('--ag-cs-mascot-sheet'), `url("${urls.body}")`);
+      assert.equal(crab.style.getPropertyValue('--ag-cs-crab-ink'), `url("${urls.ink}")`);
+    };
+    changeSkin('gemini', sandbox.__agCsGeminiMascotAssets.thinking);
+    changeSkin('crab', sandbox.__agCsCrabAssets.CRAB_SHEET_URLS.thinking);
+
     // A DOM-only falling edge could be cancellation; don't claim a completion.
     fakeNow += 1200;
     stopBtn.remove();
@@ -1095,9 +1124,291 @@ test('syncCrab falls back to scoped DOM running signal when trajectory cache lag
     sandbox.window.__agClaudeStudio.refreshConfig(cdp.DEFAULT_CONFIG);
     assert.equal(card.querySelector('.ag-cs-crab').getAttribute('data-animation'), 'idle');
 
-    // Clean teardown
+    // Clean teardown while Gemini is active
+    sandbox.window.__agClaudeStudio.refreshConfig({ ...cdp.DEFAULT_CONFIG, mascot: 'gemini' });
+    assert.equal(card.querySelector('.ag-cs-crab').getAttribute('data-mascot'), 'gemini');
+    vm.runInNewContext(cdp.REMOVE_EXPRESSION, sandbox);
+    assert.equal(sandbox.__agCsGeminiMascotAssets, undefined);
+    assert.equal(card.hasAttribute('data-ag-cs-crab-anchor'), false);
+    assert.equal(card.querySelector('.ag-cs-crab'), null);
+  } finally {
+    for (const id of timers) clearTimeout(id);
+  }
+});
+
+test('holiday pixel Santa hat follows official window, mounts on Clawd & Gemini without dismissing on click, and avoids lifting host holiday hat', async () => {
+  const mascotCore = (await import('../src/mascot-core.js')).default;
+  // 1. Pure date window matches Antigravity official window (Dec 2026 + Jan 1, 2027)
+  assert.equal(mascotCore.isHolidayHatSeason(new Date(2026, 10, 30, 23, 59)), false, 'Nov 30 2026 is before window');
+  assert.equal(mascotCore.isHolidayHatSeason(new Date(2026, 11, 1, 0, 0)), true, 'Dec 1 2026 starts window');
+  assert.equal(mascotCore.isHolidayHatSeason(new Date(2026, 11, 25, 9, 30)), true, 'Christmas Day 2026 is inside window');
+  assert.equal(mascotCore.isHolidayHatSeason(new Date(2026, 11, 31, 23, 59)), true, 'Dec 31 2026 is inside window');
+  assert.equal(mascotCore.isHolidayHatSeason(new Date(2027, 0, 1, 12, 0)), true, 'Jan 1 2027 is inside window');
+  assert.equal(mascotCore.isHolidayHatSeason(new Date(2027, 0, 2, 0, 0)), false, 'Jan 2 2027 retires holiday hat');
+  assert.equal(mascotCore.isHolidayHatSeason(new Date(2027, 11, 25, 9, 0)), false, 'Dec 2027 follows exact 2026/2027 official window');
+  assert.equal(mascotCore.isHolidayHatSeason('invalid-date'), false, 'Invalid date returns false');
+
+  // 2. Runtime mount, click interaction (never disappears), skin switch, date retirement, and host hat clearance
+  const timers = new Set();
+  const makeEl = (tag, { id = '', className = '', attrs = {}, text = '' } = {}) => {
+    const attrMap = new Map(Object.entries(attrs));
+    const classes = new Set(String(className || '').split(/\s+/).filter(Boolean));
+    const styles = new Map();
+    const listeners = new Map();
+    const el = {
+      tagName: tag.toUpperCase(),
+      nodeType: 1,
+      id,
+      parentElement: null,
+      children: [],
+      textContent: text,
+      _innerHTML: '',
+      get innerHTML() { return this._innerHTML; },
+      set innerHTML(v) {
+        this._innerHTML = String(v || '');
+        if (this._innerHTML.includes('<svg')) {
+          this.children = [];
+          const svg = makeEl('svg', { className: 'ag-cs-crab-hat-svg' });
+          this.appendChild(svg);
+        }
+      },
+      get childElementCount() { return this.children.length; },
+      get firstElementChild() { return this.children[0] || null; },
+      get className() { return [...classes].join(' '); },
+      set className(v) { classes.clear(); String(v || '').split(/\s+/).filter(Boolean).forEach((c) => classes.add(c)); },
+      classList: {
+        add: (...cs) => cs.forEach((c) => classes.add(c)),
+        remove: (...cs) => cs.forEach((c) => classes.delete(c)),
+        toggle: (c, f) => { const on = f === undefined ? !classes.has(c) : Boolean(f); if (on) classes.add(c); else classes.delete(c); return on; },
+        contains: (c) => classes.has(c),
+      },
+      style: {
+        setProperty: (k, v) => styles.set(k, String(v)),
+        getPropertyValue: (k) => styles.get(k) || '',
+        removeProperty: (k) => styles.delete(k),
+      },
+      get isConnected() {
+        let p = this;
+        while (p.parentElement) p = p.parentElement;
+        return p.tagName === 'HTML';
+      },
+      getAttribute: (k) => (attrMap.has(k) ? attrMap.get(k) : null),
+      getAttributeNames: () => [...attrMap.keys()],
+      setAttribute: (k, v) => { attrMap.set(k, String(v)); },
+      removeAttribute: (k) => { attrMap.delete(k); },
+      hasAttribute: (k) => attrMap.has(k),
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 760, height: 120, right: 760, bottom: 120 }),
+      appendChild(c) {
+        if (c.parentElement) c.remove();
+        c.parentElement = this;
+        this.children.push(c);
+        return c;
+      },
+      insertBefore(c, ref) {
+        if (c.parentElement) c.remove();
+        c.parentElement = this;
+        const idx = ref ? this.children.indexOf(ref) : -1;
+        if (idx >= 0) this.children.splice(idx, 0, c);
+        else this.children.push(c);
+        return c;
+      },
+      remove() {
+        if (this.parentElement) {
+          const i = this.parentElement.children.indexOf(this);
+          if (i >= 0) this.parentElement.children.splice(i, 1);
+          this.parentElement = null;
+        }
+      },
+      addEventListener(ev, fn) {
+        if (!listeners.has(ev)) listeners.set(ev, []);
+        listeners.get(ev).push(fn);
+      },
+      removeEventListener(ev, fn) {
+        const list = listeners.get(ev);
+        if (!list) return;
+        const i = list.indexOf(fn);
+        if (i >= 0) list.splice(i, 1);
+      },
+      dispatch(ev, payload = {}) {
+        for (const fn of [...(listeners.get(ev) || [])]) fn({ stopPropagation() {}, preventDefault() {}, ...payload });
+      },
+      animate(keyframes, timing) {
+        const anim = {
+          keyframes,
+          timing,
+          playState: 'running',
+          cancelled: false,
+          effect: {
+            keyframes,
+            duration: timing?.duration,
+            setKeyframes(kf) { this.keyframes = kf; },
+            updateTiming(t) { if (t?.duration !== undefined) this.duration = t.duration; },
+          },
+          cancel() { this.cancelled = true; this.playState = 'idle'; },
+          pause() { this.playState = 'paused'; },
+          play() { this.playState = 'running'; },
+          finished: new Promise(() => {}),
+        };
+        this.lastAnim = anim;
+        return anim;
+      },
+      matches(sel) {
+        return matchesSelector(this, sel);
+      },
+      closest(sel) {
+        let cur = this;
+        while (cur) {
+          if (matchesSelector(cur, sel)) return cur;
+          cur = cur.parentElement;
+        }
+        return null;
+      },
+      querySelector(sel) { return this.querySelectorAll(sel)[0] || null; },
+      querySelectorAll(sel) {
+        const out = [];
+        const walk = (n) => {
+          for (const c of n.children) {
+            if (matchesSelector(c, sel)) out.push(c);
+            walk(c);
+          }
+        };
+        walk(this);
+        return out;
+      },
+    };
+    return el;
+  };
+
+  let fakeNow = new Date(2026, 11, 25, 9, 30, 0).getTime();
+  const RealDate = Date;
+  class FakeDate extends RealDate {
+    constructor(...args) {
+      if (args.length === 0) super(fakeNow);
+      else super(...args);
+    }
+    static now() { return fakeNow; }
+  }
+
+  const docEl = makeEl('html');
+  const head = docEl.appendChild(makeEl('head'));
+  const body = docEl.appendChild(makeEl('body'));
+  const convView = body.appendChild(makeEl('div', { attrs: { 'data-testid': 'conversation-view', 'data-cascade-id': 'holiday-test-1' } }));
+  const inputBox = convView.appendChild(makeEl('div', { attrs: { 'data-testid': 'agent-input-box' } }));
+  // Native Antigravity holiday hat wrapper above composer shell
+  const hostHatHost = inputBox.appendChild(makeEl('div', { className: 'relative w-full' }));
+  hostHatHost.appendChild(makeEl('button', { attrs: { 'data-testid': 'holiday-hat-button' } }));
+  const hostHatCardWrap = hostHatHost.appendChild(makeEl('div', { attrs: { 'data-testid': 'holiday-hat-card-wrapper', 'data-open': 'false' } }));
+  const shell = inputBox.appendChild(makeEl('div', { id: 'antigravity.agentSidePanelInputBox', className: 'surface-composer' }));
+  const card = shell.appendChild(makeEl('div', { className: 'surface-composer-card' }));
+  card.appendChild(makeEl('div', { className: 'agy-composer-footer' }));
+
+  const doc = {
+    documentElement: docEl,
+    head,
+    body,
+    hidden: false,
+    readyState: 'complete',
+    visibilityState: 'visible',
+    title: 'Holiday Mascot Test',
+    getElementById: () => null,
+    querySelector: (s) => docEl.querySelector(s),
+    querySelectorAll: (s) => docEl.querySelectorAll(s),
+    createElement: (t) => makeEl(t),
+    addEventListener() {},
+    removeEventListener() {},
+  };
+
+  const observers = [];
+  const sandbox = {
+    document: doc,
+    location: { href: 'http://127.0.0.1:2234/c/holiday-test-1', protocol: 'http:', hostname: '127.0.0.1', pathname: '/c/holiday-test-1' },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    getComputedStyle: () => ({ getPropertyValue: () => '', display: 'block' }),
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    MutationObserver: class {
+      constructor(cb) { this.cb = cb; this.opts = null; observers.push(this); }
+      observe(_target, opts) { this.opts = opts; }
+      disconnect() {}
+    },
+    ResizeObserver: class { observe() {} disconnect() {} },
+    requestAnimationFrame: (fn) => setTimeout(() => fn(fakeNow), 5),
+    cancelAnimationFrame: (id) => clearTimeout(id),
+    setTimeout: (fn, ms) => { const id = setTimeout(fn, ms); timers.add(id); return id; },
+    clearTimeout: (id) => { timers.delete(id); clearTimeout(id); },
+    setInterval: () => 1,
+    clearInterval: () => {},
+    performance: { now: () => fakeNow },
+    Math, Date: FakeDate, JSON, Map, Set, Array, Object, String, Number, Boolean, Promise, Uint8Array, Float32Array, Intl,
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+
+  try {
+    const res = vm.runInNewContext(cdp.buildInjectExpression({ ...cdp.DEFAULT_CONFIG, mascot: 'gemini' }), sandbox);
+    assert.equal(res.status, 'ok');
+
+    // Host holiday hat wrapper must NOT receive data-ag-cs-queued="1" (prevents 46px upward jump)
+    assert.equal(hostHatHost.hasAttribute('data-ag-cs-queued'), false, 'Host holiday hat wrapper must never be tagged data-ag-cs-queued');
+    assert.equal(inputBox.hasAttribute('data-ag-cs-crab-tucked'), false, 'Mascot stays visible while host holiday drawer is closed');
+
+    // Mascot wears our pixel Santa hat on Gemini
+    const crab = card.querySelector('.ag-cs-crab');
+    assert.ok(crab, 'Gemini mascot should mount');
+    assert.equal(crab.getAttribute('data-mascot'), 'gemini');
+    assert.equal(crab.getAttribute('data-holiday-hat'), '1');
+    const hat = crab.querySelector('.ag-cs-crab-hat');
+    assert.ok(hat, 'Pixel Santa hat should mount inside Gemini mascot during Dec 2026');
+
+    // Clicking the hat plays hop + festive burst + happy reaction and NEVER dismisses the hat
+    hat.dispatch('click');
+    assert.equal(crab.querySelector('.ag-cs-crab-hat'), hat, 'Clicking mascot hat must never remove it');
+    assert.equal(crab.getAttribute('data-animation'), 'happy', 'Clicking hat cheers up mascot');
+    assert.ok(crab.querySelector('.ag-cs-crab-hat-burst'), 'Clicking hat spawns festive emoji burst');
+    assert.ok(hat.firstElementChild.lastAnim, 'Clicking hat animates the SVG');
+    assert.ok(hat.lastAnim, 'Hat container runs frame-locked steps(1) animation synced with sprite');
+    assert.equal(hat.lastAnim.effect.keyframes[0].transform, 'translate(0px, 0px) rotate(0deg)');
+    assert.equal(hat.lastAnim.effect.keyframes[3].transform, 'translate(0px, -16px) rotate(-8deg)', 'Gemini happy jump peak tracks -16px');
+    assert.equal(hat.lastAnim.effect.keyframes[6].transform, 'translate(0px, 2px) rotate(2deg)', 'Gemini happy landing squash tracks +2px');
+
+    // Switching to Clawd keeps the same Santa hat worn and updates frame track in-place
+    sandbox.window.__agClaudeStudio.refreshConfig({ ...cdp.DEFAULT_CONFIG, mascot: 'crab' });
+    assert.equal(crab.getAttribute('data-mascot'), 'crab');
+    assert.equal(crab.querySelector('.ag-cs-crab-hat'), hat, 'Clawd also wears the Santa hat');
+    assert.equal(hat.lastAnim.effect.keyframes[3].transform, 'translate(0px, -10px) rotate(-6deg)', 'Clawd happy jump peak tracks -10px');
+
+    // Opening Antigravity's native holiday drawer via data-open mutation triggers MutationObserver directly (no manual refresh)
+    const mainObserver = observers.find((o) => Array.isArray(o.opts?.attributeFilter) && o.opts.attributeFilter.includes('aria-expanded'));
+    assert.ok(mainObserver, 'Main MutationObserver should be registered');
+    assert.ok(mainObserver.opts.attributeFilter.includes('data-open'), 'Main MutationObserver attributeFilter must include data-open');
+    fakeNow += 500;
+    hostHatCardWrap.setAttribute('data-open', 'true');
+    mainObserver.cb([{ type: 'attributes', attributeName: 'data-open', target: hostHatCardWrap }]);
+    await new Promise((r) => setTimeout(r, 80));
+    assert.equal(inputBox.getAttribute('data-ag-cs-crab-tucked'), '1', 'Mascot tucks away via observer when native holiday card opens');
+    fakeNow += 500;
+    hostHatCardWrap.setAttribute('data-open', 'false');
+    mainObserver.cb([{ type: 'attributes', attributeName: 'data-open', target: hostHatCardWrap }]);
+    await new Promise((r) => setTimeout(r, 80));
+    assert.equal(inputBox.hasAttribute('data-ag-cs-crab-tucked'), false, 'Mascot reappears via observer when native holiday card closes');
+
+    // Even if native host hat is completely removed (after user clicks Got it), mascot hat stays on
+    hostHatHost.remove();
+    sandbox.window.__agClaudeStudio.refreshConfig({ ...cdp.DEFAULT_CONFIG, mascot: 'gemini' });
+    assert.equal(crab.querySelector('.ag-cs-crab-hat'), hat, 'Mascot hat persists after native host hat is dismissed');
+
+    // Advancing clock past Jan 1, 2027 automatically retires the holiday hat
+    fakeNow = new Date(2027, 0, 2, 0, 5, 0).getTime();
+    sandbox.window.__agClaudeStudio.refreshConfig({ ...cdp.DEFAULT_CONFIG, mascot: 'gemini' });
+    assert.equal(crab.querySelector('.ag-cs-crab-hat'), null, 'Holiday hat auto-retires on Jan 2, 2027');
+    assert.equal(crab.hasAttribute('data-holiday-hat'), false);
+
+    // Turning back to Dec 25 and running REMOVE_EXPRESSION cleans everything cleanly
+    fakeNow = new Date(2026, 11, 25, 10, 0, 0).getTime();
+    sandbox.window.__agClaudeStudio.refreshConfig({ ...cdp.DEFAULT_CONFIG, mascot: 'gemini' });
+    assert.ok(crab.querySelector('.ag-cs-crab-hat'));
     vm.runInNewContext(cdp.REMOVE_EXPRESSION, sandbox);
     assert.equal(card.querySelector('.ag-cs-crab'), null);
+    assert.equal(card.querySelector('.ag-cs-crab-hat'), null);
   } finally {
     for (const id of timers) clearTimeout(id);
   }
