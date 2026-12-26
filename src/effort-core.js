@@ -129,6 +129,29 @@
   const DETENT = 0.8;
   const DRAG_THRESHOLD_PX = 3;
 
+  // Bounded to observed native Antigravity Chinese effort labels (低/中/高) to avoid
+  // speculative mappings or false positives on generic Chinese UI words (e.g. 无/关).
+  const ZH_EFFORT_MAP = Object.freeze({
+    低: 'low',
+    中: 'medium',
+    高: 'high',
+  });
+
+  const INLINE_BADGE_LEVELS = Object.freeze({
+    low: 'low',
+    medium: 'medium',
+    high: 'high',
+    xhigh: 'xhigh',
+    extra: 'extra',
+    max: 'max',
+  });
+
+  const EN_BADGE_EFFORT_RE =
+    /^(none|off|minimal|light|low|med(?:ium)?|high|extra\s+high|extra|xhigh|max|ultra)(?:\s+thinking)?$/i;
+  const EN_LABEL_EFFORT_RE =
+    /^(.+?)\s*(?:\((None|Off|Minimal|Light|Low|Medium|Extra\s+High|High|Extra|XHigh|Max|Ultra)(?:\s+Thinking)?\)|\s+(None|Off|Minimal|Light|Low|Medium|Extra\s+High|High|Extra|XHigh|Max|Ultra))\s*$/i;
+  const ZH_LABEL_EFFORT_RE = /^(.+?)\s*(?:\(([低中高])\)|（([低中高])）|\s+([低中高]))\s*$/;
+
   function stripContextWindowSuffix(label) {
     return String(label || '')
       .trim()
@@ -136,31 +159,76 @@
       .trim();
   }
 
-  function parseEffortBadge(text) {
+  function unwrapMatchingParens(raw) {
+    if (
+      raw.length >= 2 &&
+      ((raw.startsWith('(') && raw.endsWith(')')) || (raw.startsWith('（') && raw.endsWith('）')))
+    ) {
+      return raw.slice(1, -1).trim();
+    }
+    return raw;
+  }
+
+  function parseEffortBadgeDetail(text) {
     const raw = stripContextWindowSuffix(text).replace(/\s+/g, ' ').trim();
-    if (!raw) return '';
-    const unwrapped = raw.replace(/^\((.+)\)$/, '$1').trim();
-    const m = unwrapped.match(
-      /^(none|off|minimal|light|low|med(?:ium)?|high|extra\s+high|extra|xhigh|max|ultra)(?:\s+thinking)?$/i
-    );
-    if (!m) return '';
-    const tok = m[1].toLowerCase().replace(/\s+/g, ' ');
-    if (tok === 'med') return 'medium';
-    if (tok === 'extra' || tok === 'extra high') return 'xhigh';
-    return tok;
+    if (!raw) return null;
+    const unwrapped = unwrapMatchingParens(raw);
+    if (!unwrapped) return null;
+    if (Object.prototype.hasOwnProperty.call(ZH_EFFORT_MAP, unwrapped)) {
+      const id = ZH_EFFORT_MAP[unwrapped];
+      return {
+        id,
+        raw: unwrapped,
+        badgeLevel: INLINE_BADGE_LEVELS[id] || '',
+      };
+    }
+    const m = unwrapped.match(EN_BADGE_EFFORT_RE);
+    if (!m) return null;
+    const lower = m[1].toLowerCase().replace(/\s+/g, ' ');
+    const id = lower === 'med' ? 'medium' : lower === 'extra' || lower === 'extra high' ? 'xhigh' : lower;
+    const badgeKey = lower === 'extra' ? 'extra' : id;
+    return {
+      id,
+      raw: lower === 'med' ? 'medium' : lower,
+      badgeLevel: INLINE_BADGE_LEVELS[badgeKey] || '',
+    };
+  }
+
+  function parseEffortBadge(text) {
+    const detail = parseEffortBadgeDetail(text);
+    return detail ? detail.id : '';
+  }
+
+  function parseModelLabelEffortDetail(label) {
+    const raw = stripContextWindowSuffix(label);
+    if (!raw) return { base: '', effort: '', rawEffort: '' };
+    const enMatch = raw.match(EN_LABEL_EFFORT_RE);
+    if (enMatch) {
+      const rawEff = (enMatch[2] || enMatch[3] || '').toLowerCase().replace(/\s+/g, ' ');
+      return {
+        base: enMatch[1].trim(),
+        effort: rawEff === 'extra' || rawEff === 'extra high' ? 'xhigh' : rawEff,
+        rawEffort: rawEff,
+      };
+    }
+    const zhMatch = raw.match(ZH_LABEL_EFFORT_RE);
+    if (zhMatch) {
+      const zhTok = zhMatch[2] || zhMatch[3] || zhMatch[4] || '';
+      const effort = Object.prototype.hasOwnProperty.call(ZH_EFFORT_MAP, zhTok) ? ZH_EFFORT_MAP[zhTok] : '';
+      if (effort) {
+        return {
+          base: zhMatch[1].trim(),
+          effort,
+          rawEffort: zhTok,
+        };
+      }
+    }
+    return { base: raw, effort: '', rawEffort: '' };
   }
 
   function parseModelLabelEffort(label) {
-    const raw = stripContextWindowSuffix(label);
-    const m = raw.match(
-      /^(.+?)\s*(?:\((None|Off|Minimal|Light|Low|Medium|High|Extra\s+High|Extra|XHigh|Max|Ultra)(?:\s+Thinking)?\)|\s+(None|Off|Minimal|Light|Low|Medium|High|Extra\s+High|Extra|XHigh|Max|Ultra))\s*$/i
-    );
-    if (!m) return { base: raw, effort: '' };
-    const rawEff = (m[2] || m[3] || '').toLowerCase().replace(/\s+/g, ' ');
-    return {
-      base: m[1].trim(),
-      effort: rawEff === 'extra' || rawEff === 'extra high' ? 'xhigh' : rawEff,
-    };
+    const { base, effort } = parseModelLabelEffortDetail(label);
+    return { base, effort };
   }
 
   function orderEffortSteps(steps) {
@@ -175,12 +243,13 @@
 
   function resolveClaudeEffortSteps(modelOptions, selectedLabel, badgeEffort) {
     const parsed = parseModelLabelEffort(selectedLabel);
-    const rawBadge = String(badgeEffort || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const badgeDetail = parseEffortBadgeDetail(badgeEffort);
+    const rawBadge = badgeDetail ? badgeDetail.raw : '';
     const preferExtraHigh =
       rawBadge === 'extra high' || (!rawBadge && /\bextra\s+high\b/i.test(String(selectedLabel || '')));
     const preferExtra =
       !preferExtraHigh && (rawBadge === 'extra' || (!rawBadge && /\bextra\b/i.test(String(selectedLabel || ''))));
-    const normBadge = preferExtraHigh || preferExtra ? 'xhigh' : rawBadge;
+    const normBadge = badgeDetail ? badgeDetail.id : '';
     const currentEffort = (EFFORT_BY_ID[normBadge] ? normBadge : '') || parsed.effort || 'high';
     const baseName = parsed.base || 'Model';
 
@@ -723,7 +792,9 @@
     DETENT,
     DRAG_THRESHOLD_PX,
     stripContextWindowSuffix,
+    parseEffortBadgeDetail,
     parseEffortBadge,
+    parseModelLabelEffortDetail,
     parseModelLabelEffort,
     orderEffortSteps,
     resolveClaudeEffortSteps,

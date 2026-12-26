@@ -671,3 +671,80 @@ test('Orchestrator tab model groups v2.43.0 planners by index order, groups read
     }
   }
 });
+
+test('parseOptionEffort and groupModelOptions group localized Chinese 低/中/高 options into one family and reject false positives', () => {
+  assert.deepEqual(periodicCore.parseOptionEffort('Gemini Neon 低'), {
+    base: 'Gemini Neon',
+    effortId: 'low',
+    effortDisplay: 'Low',
+  });
+  assert.deepEqual(periodicCore.parseOptionEffort('Gemini Neon 中'), {
+    base: 'Gemini Neon',
+    effortId: 'medium',
+    effortDisplay: 'Medium',
+  });
+  assert.deepEqual(periodicCore.parseOptionEffort('Orchestrator Gemini Neon 高'), {
+    base: 'Orchestrator Gemini Neon',
+    effortId: 'high',
+    effortDisplay: 'High',
+  });
+  assert.deepEqual(periodicCore.parseOptionEffort('Claude Opus 5.5 (中) · 1M'), {
+    base: 'Claude Opus 5.5',
+    effortId: 'medium',
+    effortDisplay: 'Medium',
+  });
+  assert.deepEqual(periodicCore.parseOptionEffort('Claude Opus 5.5（高）'), {
+    base: 'Claude Opus 5.5',
+    effortId: 'high',
+    effortDisplay: 'High',
+  });
+
+  // Negative controls must stay intact as non-effort labels
+  for (const neg of ['处理中', '高级版', '中文模型', 'Gemini 处理中', 'Gemini 高级版', 'Claude Opus 4.6 · 1M']) {
+    assert.deepEqual(
+      periodicCore.parseOptionEffort(neg),
+      { base: neg, effortId: '', effortDisplay: '' },
+      `parseOptionEffort must not split "${neg}"`
+    );
+  }
+
+  const zhOptions = [
+    { label: 'Gemini Neon 高', value: 1532, disabled: false, modelId: 'gemini-4-neon-high' },
+    { label: 'Gemini Neon 低', value: 1534, disabled: false, modelId: 'gemini-4-neon-low' },
+    { label: 'Gemini Neon 中', value: 1533, disabled: false, modelId: 'gemini-4-neon-medium' },
+    { label: 'Claude Opus 5.5 中', value: 1401, disabled: false, modelId: 'claude-opus-5-5-medium' },
+    { label: 'Claude Opus 5.5 高', value: 1402, disabled: false, modelId: 'claude-opus-5-5-high' },
+    { label: '中文模型', value: 9001, disabled: false, modelId: 'zh-custom' },
+    { label: 'Gemini 处理中', value: 9002, disabled: false, modelId: 'zh-processing' },
+  ];
+
+  const grouped = periodicCore.groupModelOptions(zhOptions, zhOptions[2]);
+  assert.equal(grouped.availableCount, 1);
+  assert.ok(grouped.bySymbol.Ne, 'Gemini Neon activates Ne tile');
+  assert.equal(grouped.bySymbol.Ne.baseName, 'Gemini Neon');
+  assert.equal(grouped.bySymbol.Ne.isSelected, true);
+  assert.equal(grouped.bySymbol.Ne.selectedEffortId, 'medium');
+  assert.deepEqual(
+    grouped.bySymbol.Ne.variants.map((v) => v.effortId),
+    ['low', 'medium', 'high'],
+    'Gemini Neon 低/中/高 collapses into one family with 3 ordered real variants'
+  );
+
+  const opusFam = grouped.families.find((f) => f.baseName === 'Claude Opus 5.5');
+  assert.ok(opusFam);
+  assert.equal(opusFam.category, 'claude');
+  assert.deepEqual(opusFam.variants.map((v) => v.effortId), ['medium', 'high']);
+
+  const zhCustomFam = grouped.families.find((f) => f.baseName === '中文模型');
+  const zhProcFam = grouped.families.find((f) => f.baseName === 'Gemini 处理中');
+  assert.equal(zhCustomFam.variants[0].effortId, 'default');
+  assert.equal(zhProcFam.variants[0].effortId, 'default');
+
+  // Orchestrator planner matching preserves Chinese effort tier
+  const zhPlanners = [
+    { label: 'Gemini Neon 低', value: 2534, modelId: 'gemini-4-neon-low' },
+    { label: 'Gemini Neon 中', value: 2533, modelId: 'gemini-4-neon-medium' },
+    { label: 'Gemini Neon 高', value: 2532, modelId: 'gemini-4-neon-high' },
+  ];
+  assert.equal(periodicCore.findMatchingOrchestratorPlanner(zhPlanners, zhOptions[2], 'medium').value, 2533);
+});

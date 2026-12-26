@@ -1,7 +1,14 @@
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.__agCsPeriodicCore = factory();
-})(typeof globalThis !== 'undefined' ? globalThis : window, function () {
+  if (typeof module === 'object' && module.exports) {
+    let effortCore = null;
+    try {
+      effortCore = require('./effort-core.js');
+    } catch {}
+    module.exports = factory(effortCore);
+  } else {
+    root.__agCsPeriodicCore = factory(root.__agCsEffortCore);
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : window, function (effortCore) {
   const PERIODIC_ELEMENTS = Object.freeze([
     // Row 1
     { row: 1, col: 1, num: 1, symbol: 'H', name: 'Hydrogen' },
@@ -255,20 +262,51 @@
 
   function parseOptionEffort(label) {
     const raw = String(label || '').trim();
+    if (!raw) return { base: '', effortId: '', effortDisplay: '' };
+    if (effortCore && typeof effortCore.parseModelLabelEffortDetail === 'function') {
+      const parsed = effortCore.parseModelLabelEffortDetail(raw);
+      if (!parsed.effort) {
+        return { base: raw, effortId: '', effortDisplay: '' };
+      }
+      const effortId = parsed.effort;
+      const effortDisplay =
+        EFFORT_DISPLAY_MAP[parsed.rawEffort] ||
+        EFFORT_DISPLAY_MAP[effortId] ||
+        parsed.rawEffort ||
+        effortId;
+      return {
+        base: parsed.base,
+        effortId,
+        effortDisplay,
+      };
+    }
     const m = raw.match(
       /^(.+?)\s*(?:\((None|Off|Minimal|Light|Low|Medium|Extra\s+High|High|Extra|XHigh|Max|Ultra)\)|\s+(None|Off|Minimal|Light|Low|Medium|Extra\s+High|High|Extra|XHigh|Max|Ultra))\s*$/i
     );
-    if (!m) {
-      return { base: raw, effortId: '', effortDisplay: '' };
+    if (m) {
+      const rawEff = (m[2] || m[3] || '').toLowerCase().replace(/\s+/g, ' ');
+      const effortId = rawEff === 'extra' || rawEff === 'extra high' ? 'xhigh' : rawEff;
+      const effortDisplay = EFFORT_DISPLAY_MAP[rawEff] || m[2] || m[3] || rawEff;
+      return {
+        base: m[1].trim(),
+        effortId,
+        effortDisplay,
+      };
     }
-    const rawEff = (m[2] || m[3] || '').toLowerCase().replace(/\s+/g, ' ');
-    const effortId = rawEff === 'extra' || rawEff === 'extra high' ? 'xhigh' : rawEff;
-    const effortDisplay = EFFORT_DISPLAY_MAP[rawEff] || m[2] || m[3] || rawEff;
-    return {
-      base: m[1].trim(),
-      effortId,
-      effortDisplay,
-    };
+    const zh = raw.match(/^(.+?)\s*(?:\(([低中高])\)|（([低中高])）|\s+([低中高]))\s*$/);
+    if (zh) {
+      const zhTok = zh[2] || zh[3] || zh[4] || '';
+      const zhMap = { 低: 'low', 中: 'medium', 高: 'high' };
+      const effortId = zhMap[zhTok] || '';
+      if (effortId) {
+        return {
+          base: zh[1].trim(),
+          effortId,
+          effortDisplay: EFFORT_DISPLAY_MAP[effortId] || zhTok,
+        };
+      }
+    }
+    return { base: raw, effortId: '', effortDisplay: '' };
   }
 
   function matchGemini4Element(baseName, modelId) {

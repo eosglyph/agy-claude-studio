@@ -122,8 +122,8 @@
     if (!parsed) return null;
     const normExpected = String(expectedTierKey || '').trim().toLowerCase();
     if (normExpected) {
-      const normTier = (v) => (v === 'extra' || v === 'extra high' ? 'xhigh' : v === 'med' ? 'medium' : v);
-      if (normTier(parsed) !== normTier(normExpected)) return null;
+      const expectedId = effortCore.parseEffortBadge(normExpected) || normExpected;
+      if (parsed !== expectedId) return null;
     }
     return candidate;
   }
@@ -297,6 +297,9 @@
   }
 
   function stripEffortBadgeSuffix(text) {
+    if (effortCore && typeof effortCore.stripContextWindowSuffix === 'function') {
+      return effortCore.stripContextWindowSuffix(text);
+    }
     return String(text || '')
       .replace(/\s*[·•]\s*(?:\d+(?:\.\d+)?\s*[kKmM](?:\s*(?:ctx|context|tokens?))?|standard|extended)\s*$/i, '')
       .trim();
@@ -310,12 +313,11 @@
     }
     const spans = Array.from(modelBtn.querySelectorAll('span')).filter((s) => s.childElementCount === 0);
     for (let i = spans.length - 1; i >= 0; i--) {
-      const txt = stripEffortBadgeSuffix(spans[i].textContent).toLowerCase();
-      if (/\b(max|xhigh|extra|high|med(?:ium)?|low|minimal|light|none|off)\b/.test(txt)) {
+      if (effortCore && typeof effortCore.parseEffortBadge === 'function' && effortCore.parseEffortBadge(spans[i].textContent)) {
         return spans[i];
       }
     }
-    return spans.length >= 2 ? spans[spans.length - 1] : null;
+    return null;
   }
 
   function isOptionSelectableForEffort(opt, { requirePlannerValue = false } = {}) {
@@ -358,10 +360,19 @@
   function resolveModelEffortContext(modelBtn, badgeEl, commitGuard = null) {
     const readLiveBadgeEffort = (el) => {
       if (!el || el.classList?.contains?.('ag-cs-effort-switch')) return '';
-      const rawTxt = stripEffortBadgeSuffix(el.textContent).toLowerCase().replace(/\s+/g, ' ');
-      const m = rawTxt.match(/\b(extra high|extra|xhigh|high|med(?:ium)?|low|minimal|light|none|off|max|ultra)\b/);
-      if (m) return m[1].startsWith('med') ? 'medium' : m[1];
-      return (el.getAttribute('data-ag-cs-effort') || el.getAttribute('data-ag-cs-effort-tier') || rawTxt).trim().toLowerCase();
+      if (effortCore && typeof effortCore.parseEffortBadgeDetail === 'function') {
+        const detail = effortCore.parseEffortBadgeDetail(el.textContent);
+        if (detail) {
+          return detail.raw === 'extra' || detail.raw === 'extra high' ? detail.raw : detail.id;
+        }
+        const attr = el.getAttribute?.('data-ag-cs-effort') || el.getAttribute?.('data-ag-cs-effort-tier') || '';
+        const attrDetail = effortCore.parseEffortBadgeDetail(attr);
+        if (attrDetail) {
+          return attrDetail.raw === 'extra' || attrDetail.raw === 'extra high' ? attrDetail.raw : attrDetail.id;
+        }
+        return '';
+      }
+      return '';
     };
     const fiberProps = getModelFiberProps(modelBtn);
 
@@ -545,10 +556,10 @@
         let resolvedDisplay = targetDisplay;
         if (targetBadge && hasRealModelSetter) {
           if (targetId === 'xhigh') {
-            const hostTxt = stripEffortBadgeSuffix(targetBadge.textContent);
-            if (/\bextra\s+high\b/i.test(hostTxt)) {
+            const hostDetail = effortCore?.parseEffortBadgeDetail?.(targetBadge.textContent);
+            if (hostDetail?.raw === 'extra high') {
               resolvedDisplay = 'Extra High';
-            } else if (/\bextra\b/i.test(hostTxt)) {
+            } else if (hostDetail?.raw === 'extra') {
               resolvedDisplay = 'Extra';
             }
           }

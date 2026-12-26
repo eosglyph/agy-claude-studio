@@ -3,7 +3,7 @@
   else (globalThis.__agCsRuntimeParts ||= []).push(factory);
 })(function createComposerLayout(runtime) {
   const {
-    usageCore, periodicCore, isUsageStatsEnabled, getLang, uiText, effortCutCache,
+    usageCore, effortCore, periodicCore, isUsageStatsEnabled, getLang, uiText, effortCutCache,
     isEffortSliderEnabled, sameCascadeId, normalizeCascadeId, resolveCascadeId, activeTrajCache,
     getKnownMaxContextForCard, createEmptyConvoData, resolveCardConvoData, closeContextPopover,
     formatCompactK, syncPassiveQuotaCache, resolveEffectiveRingMode, isQuotaRingMode,
@@ -12,7 +12,7 @@
     openContextPopover, fetchActiveConvo, isMascotEnabled, syncCrab, resolveDotsScope, resolveScopeLocalCascadeId,
     syncWorkingDots, syncWorkingDotsForScope, getMountedWorkingDotsSlots, clearTurnBadges, syncTurnBadges,
     hasAnySurroundHudEnabled, syncSurroundHud, closeEffortPopover, getModelFiberProps,
-    stripEffortBadgeSuffix, findModelEffortBadgeSpan, clearInlineEffortBadge, isModelButtonLocked, syncPeriodicTrigger,
+    resolveModelEffortContext, findModelEffortBadgeSpan, clearInlineEffortBadge, isModelButtonLocked, syncPeriodicTrigger,
     syncOrchestratorSwitch, syncEffortSwitch, pruneStaleOrchTriggers, syncSmoothCaret, syncCrabClearance, cleanupUsageMonitorFooterSplit,
     syncPinRightPane, setAttrIfChanged, removeAttrIfPresent,
     findHomeRoot, isHomeComposer, isHostViewHidden, pickPrimaryComposer,
@@ -949,22 +949,17 @@
               fpForBadge?.selectedModel &&
               periodicCore.parseOrchestratorOption(fpForBadge.selectedModel)
           );
-          const canTuneOrchBadge = Boolean(
+          const canTuneOrchBadge =
             !isOrchBadge ||
-              (Array.isArray(fpForBadge?.orchestratorPlanners) &&
-                fpForBadge.orchestratorPlanners.length > 0 &&
-                typeof fpForBadge?.orchestratorPick?.select === 'function')
-          );
-          const txt = stripEffortBadgeSuffix(sub.textContent).toLowerCase().replace(/\s+/g, ' ');
-          let level = '';
-          if (canTuneOrchBadge) {
-            if (/\bmax\b/.test(txt)) level = 'max';
-            else if (/\b(?:extra high|xhigh)\b/.test(txt)) level = 'xhigh';
-            else if (/\bhigh\b/.test(txt)) level = 'high';
-            else if (/\bmed(?:ium)?\b/.test(txt)) level = 'medium';
-            else if (/\blow\b/.test(txt)) level = 'low';
-            else if (/\bextra\b/.test(txt)) level = 'extra';
-          }
+            Boolean(
+              typeof resolveModelEffortContext === 'function'
+                ? resolveModelEffortContext(modelBtn, null)?.interactive
+                : Array.isArray(fpForBadge?.orchestratorPlanners) &&
+                    fpForBadge.orchestratorPlanners.length > 0 &&
+                    typeof fpForBadge?.orchestratorPick?.select === 'function'
+            );
+          const badgeDetail = canTuneOrchBadge ? effortCore?.parseEffortBadgeDetail?.(sub.textContent) : null;
+          const level = badgeDetail?.badgeLevel || '';
           if (level) {
             if (sub.getAttribute('data-ag-cs-effort') !== level) sub.setAttribute('data-ag-cs-effort', level);
             if (!sub.classList.contains('ag-cs-effort-badge')) sub.classList.add('ag-cs-effort-badge');
