@@ -689,6 +689,11 @@ test('parseOptionEffort and groupModelOptions group localized Chinese 低/中/�
     effortDisplay: 'High',
   });
   assert.deepEqual(periodicCore.parseOptionEffort('Claude Opus 5.5 (中) · 1M'), {
+    base: 'Claude Opus 5.5 · 1M',
+    effortId: 'medium',
+    effortDisplay: 'Medium',
+  });
+  assert.deepEqual(periodicCore.parseOptionEffort('Claude Opus 5.5（ 中 ）'), {
     base: 'Claude Opus 5.5',
     effortId: 'medium',
     effortDisplay: 'Medium',
@@ -700,7 +705,16 @@ test('parseOptionEffort and groupModelOptions group localized Chinese 低/中/�
   });
 
   // Negative controls must stay intact as non-effort labels
-  for (const neg of ['处理中', '高级版', '中文模型', 'Gemini 处理中', 'Gemini 高级版', 'Claude Opus 4.6 · 1M']) {
+  for (const neg of [
+    '处理中',
+    '高级版',
+    '中文模型',
+    'Gemini 处理中',
+    'Gemini 高级版',
+    'Model - 中',
+    'Gemini Pro · 中',
+    'Claude Opus 4.6 · 1M',
+  ]) {
     assert.deepEqual(
       periodicCore.parseOptionEffort(neg),
       { base: neg, effortId: '', effortDisplay: '' },
@@ -747,4 +761,54 @@ test('parseOptionEffort and groupModelOptions group localized Chinese 低/中/�
     { label: 'Gemini Neon 高', value: 2532, modelId: 'gemini-4-neon-high' },
   ];
   assert.equal(periodicCore.findMatchingOrchestratorPlanner(zhPlanners, zhOptions[2], 'medium').value, 2533);
+
+  // P2-1 regression: context-window variants (· 1M) stay in distinct families from standard context variants
+  const ctxOptions = [
+    { label: 'Claude Opus 4.6 (Low)', value: 1, disabled: false, modelId: 'claude-opus-4-6-low' },
+    { label: 'Claude Opus 4.6 (High)', value: 2, disabled: false, modelId: 'claude-opus-4-6-high' },
+    { label: 'Claude Opus 4.6 (High) · 1M', value: 3, disabled: false, modelId: 'claude-opus-4-6-high-1m' },
+    { label: 'Gemini Neon 中', value: 4, disabled: false, modelId: 'gemini-4-neon-medium' },
+    { label: 'Gemini Neon 高', value: 5, disabled: false, modelId: 'gemini-4-neon-high' },
+    { label: 'Gemini Neon 中 · 1M', value: 6, disabled: false, modelId: 'gemini-4-neon-medium-1m' },
+  ];
+  const ctxGrouped = periodicCore.groupModelOptions(ctxOptions, ctxOptions[1]);
+  assert.deepEqual(
+    ctxGrouped.families.map((f) => [f.baseName, f.variants.map((v) => v.effortId)]),
+    [
+      ['Claude Opus 4.6', ['low', 'high']],
+      ['Claude Opus 4.6 · 1M', ['high']],
+      ['Gemini Neon', ['medium', 'high']],
+      ['Gemini Neon · 1M', ['medium']],
+    ],
+    'effort-bearing · 1M options must not collide into standard-context families'
+  );
+
+  // Standalone fallback (when effort-core.js is unavailable) stays 100% aligned with primary parseOptionEffort
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const vm = require('node:vm');
+  const periodicSrc = fs.readFileSync(path.resolve(import.meta.dirname, '..', 'src', 'periodic-core.js'), 'utf8');
+  const fallbackBox = { window: null, globalThis: null };
+  fallbackBox.window = fallbackBox;
+  fallbackBox.globalThis = fallbackBox;
+  vm.runInNewContext(periodicSrc, fallbackBox);
+  const standalonePeriodic = fallbackBox.__agCsPeriodicCore;
+  for (const sample of [
+    'Claude Opus 4.6 (High) · 1M',
+    'Claude Opus 4.6 (High Thinking)',
+    'Claude Opus 4.6 (High Thinking) • 200k ctx',
+    'Gemini Neon ( 中 ) · 1M',
+    'Gemini Neon（高）',
+    'Gemini Neon 中',
+    'Model - 中',
+    'Gemini Pro · 中',
+    'Claude Opus 4.6 · 1M',
+    '处理中',
+  ]) {
+    assert.deepEqual(
+      { ...standalonePeriodic.parseOptionEffort(sample) },
+      periodicCore.parseOptionEffort(sample),
+      `standalone fallback parity for "${sample}"`
+    );
+  }
 });

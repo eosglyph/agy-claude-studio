@@ -260,6 +260,10 @@
     ultra: 8,
   };
 
+  const FALLBACK_CONTEXT_SUFFIX_RE =
+    /\s*([·•]\s*(?:\d+(?:\.\d+)?\s*[kKmM](?:\s*(?:ctx|context|tokens?))?|standard|extended))\s*$/i;
+  const FALLBACK_DANGLING_SEP_RE = /[-–—·•:：/\\|]\s*$/;
+
   function parseOptionEffort(label) {
     const raw = String(label || '').trim();
     if (!raw) return { base: '', effortId: '', effortDisplay: '' };
@@ -274,33 +278,40 @@
         EFFORT_DISPLAY_MAP[effortId] ||
         parsed.rawEffort ||
         effortId;
+      const base = parsed.contextSuffix ? `${parsed.base} ${parsed.contextSuffix}` : parsed.base;
       return {
-        base: parsed.base,
+        base,
         effortId,
         effortDisplay,
       };
     }
-    const m = raw.match(
-      /^(.+?)\s*(?:\((None|Off|Minimal|Light|Low|Medium|Extra\s+High|High|Extra|XHigh|Max|Ultra)\)|\s+(None|Off|Minimal|Light|Low|Medium|Extra\s+High|High|Extra|XHigh|Max|Ultra))\s*$/i
+    const ctxMatch = raw.match(FALLBACK_CONTEXT_SUFFIX_RE);
+    const body = ctxMatch ? raw.slice(0, ctxMatch.index).trim() : raw;
+    const contextSuffix = ctxMatch ? ctxMatch[1].replace(/\s+/g, ' ').trim() : '';
+    const m = body.match(
+      /^(.+?)\s*(?:\(\s*(None|Off|Minimal|Light|Low|Medium|Extra\s+High|High|Extra|XHigh|Max|Ultra)(?:\s+Thinking)?\s*\)|\s+(None|Off|Minimal|Light|Low|Medium|Extra\s+High|High|Extra|XHigh|Max|Ultra))\s*$/i
     );
     if (m) {
       const rawEff = (m[2] || m[3] || '').toLowerCase().replace(/\s+/g, ' ');
       const effortId = rawEff === 'extra' || rawEff === 'extra high' ? 'xhigh' : rawEff;
       const effortDisplay = EFFORT_DISPLAY_MAP[rawEff] || m[2] || m[3] || rawEff;
+      const base = contextSuffix ? `${m[1].trim()} ${contextSuffix}` : m[1].trim();
       return {
-        base: m[1].trim(),
+        base,
         effortId,
         effortDisplay,
       };
     }
-    const zh = raw.match(/^(.+?)\s*(?:\(([低中高])\)|（([低中高])）|\s+([低中高]))\s*$/);
+    const zh = body.match(/^(.+?)\s*(?:\(\s*([低中高])\s*\)|（\s*([低中高])\s*）|\s+([低中高]))\s*$/);
     if (zh) {
+      const baseText = zh[1].trim();
       const zhTok = zh[2] || zh[3] || zh[4] || '';
+      const isBareSuffix = Boolean(zh[4]);
       const zhMap = { 低: 'low', 中: 'medium', 高: 'high' };
       const effortId = zhMap[zhTok] || '';
-      if (effortId) {
+      if (effortId && baseText && (!isBareSuffix || !FALLBACK_DANGLING_SEP_RE.test(baseText))) {
         return {
-          base: zh[1].trim(),
+          base: contextSuffix ? `${baseText} ${contextSuffix}` : baseText,
           effortId,
           effortDisplay: EFFORT_DISPLAY_MAP[effortId] || zhTok,
         };

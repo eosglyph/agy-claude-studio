@@ -12,7 +12,7 @@
     openContextPopover, fetchActiveConvo, isMascotEnabled, syncCrab, resolveDotsScope, resolveScopeLocalCascadeId,
     syncWorkingDots, syncWorkingDotsForScope, getMountedWorkingDotsSlots, clearTurnBadges, syncTurnBadges,
     hasAnySurroundHudEnabled, syncSurroundHud, closeEffortPopover, getModelFiberProps,
-    resolveModelEffortContext, findModelEffortBadgeSpan, clearInlineEffortBadge, isModelButtonLocked, syncPeriodicTrigger,
+    canTuneOrchestratorEffort, findModelEffortBadgeSpan, clearInlineEffortBadge, isModelButtonLocked, syncPeriodicTrigger,
     syncOrchestratorSwitch, syncEffortSwitch, pruneStaleOrchTriggers, syncSmoothCaret, syncCrabClearance, cleanupUsageMonitorFooterSplit,
     syncPinRightPane, setAttrIfChanged, removeAttrIfPresent,
     findHomeRoot, isHomeComposer, isHostViewHidden, pickPrimaryComposer,
@@ -952,8 +952,8 @@
           const canTuneOrchBadge =
             !isOrchBadge ||
             Boolean(
-              typeof resolveModelEffortContext === 'function'
-                ? resolveModelEffortContext(modelBtn, null)?.interactive
+              typeof canTuneOrchestratorEffort === 'function'
+                ? canTuneOrchestratorEffort(fpForBadge, modelBtn)
                 : Array.isArray(fpForBadge?.orchestratorPlanners) &&
                     fpForBadge.orchestratorPlanners.length > 0 &&
                     typeof fpForBadge?.orchestratorPick?.select === 'function'

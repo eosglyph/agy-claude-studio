@@ -146,17 +146,28 @@
     max: 'max',
   });
 
+  const CONTEXT_WINDOW_SUFFIX_RE =
+    /\s*([·•]\s*(?:\d+(?:\.\d+)?\s*[kKmM](?:\s*(?:ctx|context|tokens?))?|standard|extended))\s*$/i;
+  const DANGLING_SEP_RE = /[-–—·•:：/\\|]\s*$/;
   const EN_BADGE_EFFORT_RE =
     /^(none|off|minimal|light|low|med(?:ium)?|high|extra\s+high|extra|xhigh|max|ultra)(?:\s+thinking)?$/i;
   const EN_LABEL_EFFORT_RE =
-    /^(.+?)\s*(?:\((None|Off|Minimal|Light|Low|Medium|Extra\s+High|High|Extra|XHigh|Max|Ultra)(?:\s+Thinking)?\)|\s+(None|Off|Minimal|Light|Low|Medium|Extra\s+High|High|Extra|XHigh|Max|Ultra))\s*$/i;
-  const ZH_LABEL_EFFORT_RE = /^(.+?)\s*(?:\(([低中高])\)|（([低中高])）|\s+([低中高]))\s*$/;
+    /^(.+?)\s*(?:\(\s*(None|Off|Minimal|Light|Low|Medium|Extra\s+High|High|Extra|XHigh|Max|Ultra)(?:\s+Thinking)?\s*\)|\s+(None|Off|Minimal|Light|Low|Medium|Extra\s+High|High|Extra|XHigh|Max|Ultra))\s*$/i;
+  const ZH_LABEL_EFFORT_RE = /^(.+?)\s*(?:\(\s*([低中高])\s*\)|（\s*([低中高])\s*）|\s+([低中高]))\s*$/;
+
+  function splitContextWindowSuffix(label) {
+    const trimmed = String(label || '').trim();
+    if (!trimmed) return { text: '', contextSuffix: '' };
+    const m = trimmed.match(CONTEXT_WINDOW_SUFFIX_RE);
+    if (!m) return { text: trimmed, contextSuffix: '' };
+    return {
+      text: trimmed.slice(0, m.index).trim(),
+      contextSuffix: m[1].replace(/\s+/g, ' ').trim(),
+    };
+  }
 
   function stripContextWindowSuffix(label) {
-    return String(label || '')
-      .trim()
-      .replace(/\s*[·•]\s*(?:\d+(?:\.\d+)?\s*[kKmM](?:\s*(?:ctx|context|tokens?))?|standard|extended)\s*$/i, '')
-      .trim();
+    return splitContextWindowSuffix(label).text;
   }
 
   function unwrapMatchingParens(raw) {
@@ -172,7 +183,7 @@
   function parseEffortBadgeDetail(text) {
     const raw = stripContextWindowSuffix(text).replace(/\s+/g, ' ').trim();
     if (!raw) return null;
-    const unwrapped = unwrapMatchingParens(raw);
+    const unwrapped = stripContextWindowSuffix(unwrapMatchingParens(raw)).replace(/\s+/g, ' ').trim();
     if (!unwrapped) return null;
     if (Object.prototype.hasOwnProperty.call(ZH_EFFORT_MAP, unwrapped)) {
       const id = ZH_EFFORT_MAP[unwrapped];
@@ -200,8 +211,8 @@
   }
 
   function parseModelLabelEffortDetail(label) {
-    const raw = stripContextWindowSuffix(label);
-    if (!raw) return { base: '', effort: '', rawEffort: '' };
+    const { text: raw, contextSuffix } = splitContextWindowSuffix(label);
+    if (!raw) return { base: '', effort: '', rawEffort: '', contextSuffix: '' };
     const enMatch = raw.match(EN_LABEL_EFFORT_RE);
     if (enMatch) {
       const rawEff = (enMatch[2] || enMatch[3] || '').toLowerCase().replace(/\s+/g, ' ');
@@ -209,21 +220,25 @@
         base: enMatch[1].trim(),
         effort: rawEff === 'extra' || rawEff === 'extra high' ? 'xhigh' : rawEff,
         rawEffort: rawEff,
+        contextSuffix,
       };
     }
     const zhMatch = raw.match(ZH_LABEL_EFFORT_RE);
     if (zhMatch) {
+      const base = zhMatch[1].trim();
       const zhTok = zhMatch[2] || zhMatch[3] || zhMatch[4] || '';
+      const isBareSuffix = Boolean(zhMatch[4]);
       const effort = Object.prototype.hasOwnProperty.call(ZH_EFFORT_MAP, zhTok) ? ZH_EFFORT_MAP[zhTok] : '';
-      if (effort) {
+      if (effort && base && (!isBareSuffix || !DANGLING_SEP_RE.test(base))) {
         return {
-          base: zhMatch[1].trim(),
+          base,
           effort,
           rawEffort: zhTok,
+          contextSuffix,
         };
       }
     }
-    return { base: raw, effort: '', rawEffort: '' };
+    return { base: raw, effort: '', rawEffort: '', contextSuffix: '' };
   }
 
   function parseModelLabelEffort(label) {

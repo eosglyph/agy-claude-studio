@@ -972,3 +972,49 @@ test('Issue #64 parity: preserves English Extra vs Extra High distinction and pa
     hParenZh.cleanup();
   }
 });
+
+test('P2-2 perf: Orchestrator inline badge sync reuses Fiber props without redundant modelBtn Fiber walks', () => {
+  const h = createEffortHarness({
+    domLabel: 'Orchestrator Gemini Neon',
+    domBadge: ' 高',
+    orchestratorSelected: true,
+    orchestratorPlanners: [
+      { label: 'Gemini Neon 低', value: 2534, disabled: false, modelId: 'gemini-4-neon-low' },
+      { label: 'Gemini Neon 中', value: 2533, disabled: false, modelId: 'gemini-4-neon-medium' },
+      { label: 'Gemini Neon 高', value: 2532, disabled: false, modelId: 'gemini-4-neon-high' },
+    ],
+    selectedPlannerIndex: 2,
+  });
+  try {
+    vm.runInNewContext(
+      cdp.buildInjectExpression({
+        ...cdp.DEFAULT_CONFIG,
+        language: 'zh-CN',
+        composerRestyle: true,
+        effortSliderStyle: 'claude',
+        effortDockPill: false,
+      }),
+      h.sandbox
+    );
+    assert.equal(h.badgeSpan.getAttribute('data-ag-cs-effort'), 'high');
+
+    const realFiber = h.modelBtn.__reactFiber$test;
+    let fiberReads = 0;
+    Object.defineProperty(h.modelBtn, '__reactFiber$test', {
+      configurable: true,
+      enumerable: true,
+      get() {
+        fiberReads += 1;
+        return realFiber;
+      },
+    });
+    // Trigger one sync cycle via refreshConfig
+    h.sandbox.window.__agClaudeStudio.refreshConfig({ effortSliderStyle: 'claude' });
+    assert.ok(
+      fiberReads <= 2,
+      `expected <= 2 modelBtn Fiber walks per sync in orch+inline mode, got ${fiberReads}`
+    );
+  } finally {
+    h.cleanup();
+  }
+});

@@ -357,6 +357,24 @@
     return out;
   }
 
+  function canTuneOrchestratorEffort(fiberProps, modelBtn) {
+    if (!fiberProps || typeof fiberProps?.orchestratorPick?.select !== 'function') return false;
+    const selectablePlanners = filterSelectableEffortOptions(fiberProps.orchestratorPlanners, { requirePlannerValue: true });
+    if (selectablePlanners.length < 2) return false;
+    const activePlanner =
+      periodicCore && typeof periodicCore.resolveOrchestratorPlanner === 'function'
+        ? periodicCore.resolveOrchestratorPlanner(
+            selectablePlanners,
+            fiberProps.orchestratorPick,
+            fiberProps.orchestratorDefaultPlanner,
+            readOrchestratorPrefHint(fiberProps, modelBtn)
+          )
+        : null;
+    const selectedLabel = activePlanner?.label || fiberProps?.selectedModel?.label || '';
+    if (!selectedLabel || !effortCore || typeof effortCore.resolveClaudeEffortSteps !== 'function') return false;
+    return Boolean(effortCore.resolveClaudeEffortSteps(selectablePlanners, selectedLabel, '').hasRealVariants);
+  }
+
   function resolveModelEffortContext(modelBtn, badgeEl, commitGuard = null) {
     const readLiveBadgeEffort = (el) => {
       if (!el || el.classList?.contains?.('ag-cs-effort-switch')) return '';
@@ -1457,7 +1475,7 @@
 
   return {
     closeEffortPopover, refreshOpenEffortPopover, syncOpenEffortPopoverFromLive,
-    getModelFiberProps, stripEffortBadgeSuffix,
+    getModelFiberProps, stripEffortBadgeSuffix, canTuneOrchestratorEffort,
     findModelEffortBadgeSpan, findNativeEffortSuffixSpan, clearInlineEffortBadge,
     positionEffortPopover, openEffortPopover, resolveModelEffortContext, effortShortLabel,
     get openEffortPop() { return openEffortPop; },

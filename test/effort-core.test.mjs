@@ -188,7 +188,12 @@ test('parseEffortBadge & parseEffortBadgeDetail support native Chinese 低/中/�
   assert.equal(effortCore.parseEffortBadge('高'), 'high');
   assert.equal(effortCore.parseEffortBadge('(中)'), 'medium');
   assert.equal(effortCore.parseEffortBadge('（高）'), 'high');
+  assert.equal(effortCore.parseEffortBadge('( 中 )'), 'medium');
+  assert.equal(effortCore.parseEffortBadge('（ 高 ）'), 'high');
   assert.equal(effortCore.parseEffortBadge(' (低) · 1M '), 'low');
+  assert.equal(effortCore.parseEffortBadge('(High · 1M)'), 'high');
+  assert.equal(effortCore.parseEffortBadge('(中 · 1M)'), 'medium');
+  assert.equal(effortCore.parseEffortBadge('（高 • 200k ctx）'), 'high');
   assert.deepEqual(effortCore.parseEffortBadgeDetail(' 中 '), { id: 'medium', raw: '中', badgeLevel: 'medium' });
   assert.deepEqual(effortCore.parseEffortBadgeDetail('高'), { id: 'high', raw: '高', badgeLevel: 'high' });
 
@@ -212,6 +217,8 @@ test('parseEffortBadge & parseEffortBadgeDetail support native Chinese 低/中/�
     'Gemini 4 Neon High',
     '(中）',
     '（高)',
+    '( · 1M )',
+    '(处理中 · 1M)',
     '无',
     '关',
     '超高',
@@ -233,10 +240,13 @@ test('parseModelLabelEffort & resolveClaudeEffortSteps handle bounded Chinese su
   });
   assert.deepEqual(effortCore.parseModelLabelEffort('Claude Opus 5.5 中'), { base: 'Claude Opus 5.5', effort: 'medium' });
   assert.deepEqual(effortCore.parseModelLabelEffort('Gemini Neon (中) · 1M'), { base: 'Gemini Neon', effort: 'medium' });
+  assert.deepEqual(effortCore.parseModelLabelEffort('Gemini Neon ( 中 )'), { base: 'Gemini Neon', effort: 'medium' });
+  assert.deepEqual(effortCore.parseModelLabelEffort('Gemini Neon（ 中 ）'), { base: 'Gemini Neon', effort: 'medium' });
+  assert.deepEqual(effortCore.parseModelLabelEffort('Gemini 4 Neon ( High )'), { base: 'Gemini 4 Neon', effort: 'high' });
   assert.deepEqual(effortCore.parseModelLabelEffort('Gemini Neon（高） • 200k ctx'), { base: 'Gemini Neon', effort: 'high' });
   assert.deepEqual(effortCore.parseModelLabelEffort('Gemini Neon 中 · extended'), { base: 'Gemini Neon', effort: 'medium' });
 
-  // Negative controls: no trailing boundary or unverified label -> untouched base, empty effort
+  // Negative controls: no trailing boundary, dangling separator, or unverified label -> untouched base, empty effort
   for (const neg of [
     '处理中',
     '高级版',
@@ -244,6 +254,11 @@ test('parseModelLabelEffort & resolveClaudeEffortSteps handle bounded Chinese su
     'Gemini 处理中',
     'Gemini 高级版',
     'Gemini 低延迟版',
+    'Model - 中',
+    'Gemini Pro - 高',
+    'Gemini Pro · 中',
+    'Gemini Pro / 中',
+    'Gemini Pro: 高',
     'Gemini Neon (中文)',
     'Gemini Neon（高级）',
     'Gemini Neon (中）',
