@@ -257,6 +257,8 @@
     return cfg.language === 'en' && cfg.palette === 'host' && cfg.homeLayout === 'off' &&
       cfg.stepTimelineStyle === 'off' && cfg.mascot === 'off' && cfg.logoInk === 'host' &&
       cfg.pinRightPane === 'off' && cfg.effortSliderStyle === 'off' &&
+      !(typeof cfg.chatFontFamily === 'string' && cfg.chatFontFamily.trim()) &&
+      !(typeof cfg.codeFontFamily === 'string' && cfg.codeFontFamily.trim()) &&
       cfg.compactChatLayout !== true && cfg.windowUnreadBadge !== true &&
       cfg.sidebarPolish !== true && cfg.sidebarEmptyCollapse !== true &&
       cfg.sidebarExtensionsSection !== true && cfg.smartRenameMenu !== true &&
@@ -275,7 +277,7 @@
     try { globalThis[Symbol.for('ag-cs.dock-width-cleanup')]?.(); } catch {}
     const attrs = `
       data-ag-cs-bot-key data-ag-cs-cache-key data-ag-cs-caret-host data-ag-cs-caret-typing
-      data-ag-cs-caret-visible data-ag-cs-cjk data-ag-cs-composer data-ag-cs-convo-crab data-ag-cs-crab-anchor
+      data-ag-cs-caret-visible data-ag-cs-chat-font data-ag-cs-cjk data-ag-cs-code-font data-ag-cs-composer data-ag-cs-convo-crab data-ag-cs-crab-anchor
       data-ag-cs-crab-lifted data-ag-cs-crab-tucked data-ag-cs-chat-mode data-ag-cs-dock-aux-max data-ag-cs-dock-chat-mode data-ag-cs-dock-dragging
       data-ag-cs-dock-hidden data-ag-cs-dock-hidden-tab data-ag-cs-dock-inset data-ag-cs-dock-open data-ag-cs-dock-solo
       data-ag-cs-cache-ttl data-ag-cs-footer-layout data-ag-cs-ring-order
@@ -336,7 +338,8 @@
         '--ag-cs-snow-top', '--ag-cs-snow-bottom', '--ag-cs-frost-top', '--ag-cs-frost-bottom',
         '--ag-cs-dock-w', '--ag-cs-dock-solo-pr', '--ag-cs-dock-inset-top', '--ag-cs-split-w',
         '--ag-cs-dock-slot-left', '--ag-cs-dock-slot-top', '--ag-cs-dock-slot-width', '--ag-cs-dock-slot-height',
-        '--ag-cs-sidebar-glass-alpha', '--ag-cs-sidebar-glass-filter']) {
+        '--ag-cs-sidebar-glass-alpha', '--ag-cs-sidebar-glass-filter',
+        '--ag-cs-chat-font', '--ag-cs-code-font']) {
         el.style?.removeProperty?.(prop);
       }
     };

@@ -761,6 +761,38 @@
     if (!destroyed) syncWindowsTitleBarOverlay(true);
   }
 
+  const CSS_GENERIC_FONT_FAMILIES = new Set([
+    'serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'system-ui',
+    'ui-serif', 'ui-sans-serif', 'ui-monospace', 'ui-rounded', 'math', 'emoji', 'fangsong',
+  ]);
+  const CSS_DISALLOWED_FONT_KEYWORDS = new Set([
+    'inherit', 'initial', 'unset', 'revert', 'revert-layer', 'default', 'none', 'normal',
+  ]);
+  const FONT_FAMILY_SEGMENT_RE = /^[\p{L}\p{M}0-9 ._+-]+$/u;
+  const FONT_FAMILY_HAS_ALNUM_RE = /[\p{L}0-9]/u;
+
+  function formatCustomFontFamilyCss(raw) {
+    if (typeof raw !== 'string') return '';
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.length > 120 || /[\x00-\x1f\x7f]/.test(trimmed)) return '';
+    const parts = trimmed.split(',');
+    if (parts.length > 5) return '';
+    const formatted = [];
+    for (let i = 0; i < parts.length; i += 1) {
+      const seg = parts[i].trim().replace(/ {2,}/g, ' ');
+      if (
+        !seg ||
+        !FONT_FAMILY_SEGMENT_RE.test(seg) ||
+        !FONT_FAMILY_HAS_ALNUM_RE.test(seg) ||
+        CSS_DISALLOWED_FONT_KEYWORDS.has(seg.toLowerCase())
+      ) {
+        return '';
+      }
+      formatted.push(CSS_GENERIC_FONT_FAMILIES.has(seg.toLowerCase()) ? seg.toLowerCase() : `"${seg}"`);
+    }
+    return formatted.join(', ');
+  }
+
   function applyRootAttrs() {
     if (destroyed) return;
     const html = document.documentElement;
@@ -854,6 +886,22 @@
     } else {
       html.style?.removeProperty?.('--ag-cs-sidebar-glass-alpha');
       html.style?.removeProperty?.('--ag-cs-sidebar-glass-filter');
+    }
+    const chatFontCss = formatCustomFontFamilyCss(runtime.cfg.chatFontFamily);
+    if (chatFontCss) {
+      setHtmlAttr('data-ag-cs-chat-font', 'on');
+      html.style?.setProperty?.('--ag-cs-chat-font', chatFontCss);
+    } else {
+      removeHtmlAttr('data-ag-cs-chat-font');
+      html.style?.removeProperty?.('--ag-cs-chat-font');
+    }
+    const codeFontCss = formatCustomFontFamilyCss(runtime.cfg.codeFontFamily);
+    if (codeFontCss) {
+      setHtmlAttr('data-ag-cs-code-font', 'on');
+      html.style?.setProperty?.('--ag-cs-code-font', codeFontCss);
+    } else {
+      removeHtmlAttr('data-ag-cs-code-font');
+      html.style?.removeProperty?.('--ag-cs-code-font');
     }
     removeHtmlAttr('data-ag-cs-hud-compact');
     setHtmlAttr('data-ag-cs-effort-slider', nextEffortEnabled ? 'on' : 'off');

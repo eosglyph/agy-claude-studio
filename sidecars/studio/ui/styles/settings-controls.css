@@ -512,6 +512,107 @@
       cursor: default;
     }
 
+    /* Conversation Custom Font Family Inputs (220px-safe flat layout) */
+    .font-family-row {
+      gap: 6px;
+    }
+    .font-input-row {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      width: 100%;
+      min-width: 0;
+    }
+    .font-input-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+    input.font-family-input {
+      width: 100%;
+      min-width: 0;
+      height: 28px;
+      padding: 4px 8px;
+      border-radius: 7px;
+      border: 1px solid var(--border-col);
+      background: var(--input-bg);
+      color: var(--fg);
+      font-family: inherit;
+      font-size: 11.5px;
+      line-height: 1.3;
+      outline: none;
+      transition: border-color 140ms ease, box-shadow 140ms ease;
+    }
+    .font-input-wrap.has-clear input.font-family-input {
+      padding-right: 24px;
+    }
+    input.font-family-input::placeholder {
+      color: var(--muted-fg);
+      opacity: 0.65;
+    }
+    input.font-family-input:focus {
+      border-color: var(--brand-accent);
+      box-shadow: 0 0 0 2px var(--brand-accent-soft);
+    }
+    button.font-clear-btn {
+      position: absolute;
+      right: 3px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 20px;
+      height: 20px;
+      min-height: 20px;
+      padding: 0;
+      border: none;
+      border-radius: 5px;
+      background: transparent;
+      color: var(--muted-fg);
+      cursor: pointer;
+      transition: background-color 120ms ease, color 120ms ease;
+    }
+    button.font-clear-btn[hidden] {
+      display: none;
+    }
+    button.font-clear-btn:hover {
+      background: var(--control-hover);
+      color: var(--fg);
+    }
+    button.font-clear-btn:focus-visible {
+      outline: 2px solid var(--brand-accent);
+      outline-offset: -1px;
+    }
+    button.font-apply-btn {
+      width: auto;
+      height: 28px;
+      min-height: 28px;
+      flex-shrink: 0;
+      white-space: nowrap;
+      padding: 0 9px;
+      border-radius: 7px;
+      border: 1px solid var(--border-col);
+      background: var(--control-bg);
+      color: var(--fg);
+      font-size: 11px;
+      font-weight: 550;
+      cursor: pointer;
+      transition: background-color 120ms ease, border-color 120ms ease, opacity 120ms ease;
+    }
+    button.font-apply-btn:hover:not(:disabled) {
+      background: var(--control-hover);
+      border-color: var(--brand-accent);
+    }
+    button.font-apply-btn:disabled {
+      opacity: 0.42;
+      cursor: default;
+    }
+    button.font-apply-btn:focus-visible {
+      outline: 2px solid var(--brand-accent);
+      outline-offset: -1px;
+    }
+
     /* Sleek Select (Borderless soft surface matching Claude Desktop) */
     :root { --studio-select-min: 112px; }
     select {

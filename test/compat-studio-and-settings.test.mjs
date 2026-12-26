@@ -940,7 +940,7 @@ test('Studio Settings groups and single-open accordion keep exactly one section 
     assert.ok(!byId.appearance.includes(k), `${k} must no longer be in appearance`);
     assert.ok(!byId.efficiency.includes(k), `${k} must no longer be in efficiency`);
   }
-  for (const k of ['periodicSelector', 'effortSliderStyle', 'effortDockPill', 'orchestratorSwitch', 'orchestratorCompactIcon']) {
+  for (const k of ['periodicSelector', 'effortSliderStyle', 'effortDockPill', 'orchestratorSwitch', 'orchestratorCompactIcon', 'chatFontFamily', 'codeFontFamily']) {
     assert.ok(byId.appearance.includes(k), `${k} must be in appearance`);
     assert.ok(!byId.efficiency.includes(k), `${k} must no longer be in efficiency`);
   }
@@ -966,6 +966,7 @@ test('Studio Settings groups and single-open accordion keep exactly one section 
     [
       { beforeKey: 'glassEffect', titleKey: 'subSurfaceSkin' },
       { beforeKey: 'periodicSelector', titleKey: 'subModelWidgets' },
+      { beforeKey: 'chatFontFamily', titleKey: 'subChatTypography' },
     ]
   );
   assert.deepEqual(

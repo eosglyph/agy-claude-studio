@@ -567,6 +567,8 @@ test('Sidecar settings UI has 5-locale entries, updated groups, flat sub-rows, a
     'effortDockPill',
     'orchestratorSwitch',
     'orchestratorCompactIcon',
+    'chatFontFamily',
+    'codeFontFamily',
   ]);
   assert.deepEqual(byId.motion, [
     'workingDots',
@@ -670,11 +672,16 @@ test('Sidecar settings UI has 5-locale entries, updated groups, flat sub-rows, a
   const thoughtCfg = { thoughtTranslate: true, thoughtAutoTranslate: true, thoughtAutoExpand: true };
   assert.equal(api.getGroupBadgeInfo('thought', thoughtCfg, t, false).text, '2/2 on');
   assert.equal(api.getGroupBadgeInfo('thought', { ...thoughtCfg, receivePrerelease: false }, t, false).text, '2/2 on');
-  assert.equal(api.getGroupBadgeInfo('appearance', ALL_OFF_CONFIG, t, false).text, '0/6 on');
+  assert.equal(api.getGroupBadgeInfo('appearance', ALL_OFF_CONFIG, t, false).text, '0/8 on');
   assert.equal(
     api.getGroupBadgeInfo('appearance', { ...ALL_OFF_CONFIG, effortSliderStyle: 'claude', effortAccent: false }, t, false).text,
-    '1/6 on',
+    '1/8 on',
     'Claude effort slider counts as active even when effortAccent is off',
+  );
+  assert.equal(
+    api.getGroupBadgeInfo('appearance', { ...ALL_OFF_CONFIG, chatFontFamily: 'LXGW WenKai', codeFontFamily: 'Maple Mono NF CN' }, t, false).text,
+    '2/8 on',
+    'non-empty custom fonts count as active in appearance badge',
   );
   assert.equal(api.getGroupBadgeInfo('motion', ALL_OFF_CONFIG, t, false).text, '0/5 on');
   assert.equal(
@@ -727,7 +734,7 @@ test('Sidecar settings UI has 5-locale entries, updated groups, flat sub-rows, a
   for (const lang of ['zh-CN', 'zh-TW', 'yue', 'en', 'ja']) {
     const loc = api.TEXTS[lang];
     assert.ok(loc.grpThought, `${lang} must define grpThought`);
-    for (const sk of ['subSurfaceSkin', 'subModelWidgets', 'subReadingClarity', 'subWorkflowTools']) {
+    for (const sk of ['subSurfaceSkin', 'subModelWidgets', 'subChatTypography', 'subReadingClarity', 'subWorkflowTools']) {
       assert.ok(loc[sk], `${lang} must define ${sk}`);
     }
   }
@@ -856,7 +863,7 @@ test('style.css has zero unguarded host visual rules active when all switches ar
     if (/data-ag-cs-palette\$=["']?-dark/.test(sel)) return true;
     if (/:not\(\[data-ag-cs-palette=["']?host["']?\]\)/.test(sel)) return true;
     // Active only when a specific feature switch is ON
-    if (/data-ag-cs-(glass|composer|sidebar|sidebar-compact|effort-accent|smooth-caret|periodic|gemini-loader|working-dots|home-ripple|rim|wf-summary|fork|fx-glass|fx-glow|fx-media|fx-scrollbar|fx-terminal|fx-voice)=["']?on/.test(sel)) return true;
+    if (/data-ag-cs-(glass|composer|sidebar|sidebar-compact|effort-accent|smooth-caret|periodic|gemini-loader|working-dots|home-ripple|rim|wf-summary|fork|chat-font|code-font|fx-glass|fx-glow|fx-media|fx-scrollbar|fx-terminal|fx-voice)=["']?on/.test(sel)) return true;
     if (/data-ag-cs-compact-chat=["']?1/.test(sel)) return true;
     if (/data-ag-cs-step-timeline=["']?(guide|card)/.test(sel)) return true;
     if (/data-ag-cs-native-ctx-ring=["']?hide/.test(sel)) return true;
@@ -1161,9 +1168,17 @@ test('dormancy classification accounts for every default and config validator', 
     'thoughtAutoTranslate', 'thoughtAutoExpand'];
   assert.equal(cdp.sanitizeConfig({ sidebarExtensionsSection: true }).sidebarExtensionsSection, true, 'unlocked Labs Chat toggle preserves true');
   for (const key of new Set([...Object.keys(cdp.DEFAULT_CONFIG), ...Object.keys(cdp.CONFIG_VALIDATORS)])) {
-    const val = key === 'nativeContextRing' ? 'hide' : typeof cdp.DEFAULT_CONFIG[key] === 'boolean' ? true : cdp.DEFAULT_CONFIG[key];
+    const val =
+      key === 'nativeContextRing'
+        ? 'hide'
+        : key === 'chatFontFamily' || key === 'codeFontFamily'
+        ? 'Maple Mono NF CN'
+        : typeof cdp.DEFAULT_CONFIG[key] === 'boolean'
+        ? true
+        : cdp.DEFAULT_CONFIG[key];
     assert.equal(disabled({ ...ALL_OFF_CONFIG, [key]: val }), passive.includes(key), key);
   }
+  assert.equal(disabled({ ...ALL_OFF_CONFIG, chatFontFamily: '', codeFontFamily: '' }), true, 'empty custom font fields stay dormant');
   assert.equal(disabled({ ...ALL_OFF_CONFIG, translationDepth: 'keep-terms' }), true, 'term overlay has no independent lifecycle');
   const { sidebarPolish, sidebarEmptyCollapse, sidebarExtensionsSection, windowUnreadBadge, compactChatLayout, ...previousConfig } = ALL_OFF_CONFIG;
   delete previousConfig.smartRenameMenu;

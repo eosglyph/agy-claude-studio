@@ -701,6 +701,122 @@
       return box;
     }
 
+    function hasDirtyFontDraft() {
+      return Object.values(fontDrafts).some((d) => Boolean(d && d.dirty));
+    }
+
+    function buildFontFamilyRow(key, cfg, t) {
+      const itemDef = t.items?.[key];
+      if (!itemDef) return null;
+      const [labelText, descText] = itemDef;
+      const fontUi = t.fontInput || { placeholder: 'Maple Mono NF CN', apply: 'Apply', clear: 'Clear font' };
+      const savedVal = String(cfg?.[key] || '').trim();
+      const draft = fontDrafts[key];
+      const initialVal = draft && draft.dirty ? String(draft.value ?? '') : savedVal;
+
+      const row = document.createElement('div');
+      row.className = 'row is-stacked font-family-row';
+      row.setAttribute('data-row-key', key);
+
+      const label = document.createElement('div');
+      label.className = 'row-label';
+      const name = document.createElement('div');
+      name.className = 'row-name';
+      name.textContent = labelText;
+      label.appendChild(name);
+      if (descText) {
+        const desc = document.createElement('div');
+        desc.className = 'row-desc';
+        desc.textContent = descText;
+        label.appendChild(desc);
+      }
+      row.appendChild(label);
+
+      const ctrlRow = document.createElement('div');
+      ctrlRow.className = 'font-input-row';
+
+      const wrap = document.createElement('div');
+      wrap.className = 'font-input-wrap';
+
+      const inp = document.createElement('input');
+      inp.type = 'text';
+      inp.className = 'font-family-input';
+      inp.maxLength = 120;
+      inp.autocomplete = 'off';
+      inp.spellcheck = false;
+      inp.placeholder = fontUi.placeholder || 'Maple Mono NF CN';
+      inp.value = initialVal;
+      inp.setAttribute('aria-label', labelText);
+      inp.setAttribute('data-font-key', key);
+
+      const clearBtn = document.createElement('button');
+      clearBtn.type = 'button';
+      clearBtn.className = 'font-clear-btn';
+      clearBtn.setAttribute('aria-label', fontUi.clear || 'Clear font');
+      clearBtn.title = fontUi.clear || 'Clear font';
+      clearBtn.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
+
+      const applyBtn = document.createElement('button');
+      applyBtn.type = 'button';
+      applyBtn.className = 'font-apply-btn';
+      applyBtn.textContent = fontUi.apply || 'Apply';
+      applyBtn.setAttribute('data-font-apply', key);
+
+      const syncControls = () => {
+        const raw = String(inp.value || '');
+        const trimmed = raw.trim();
+        const dirty = trimmed !== savedVal;
+        fontDrafts[key] = dirty ? { dirty: true, value: raw } : { dirty: false, value: savedVal };
+        applyBtn.disabled = !dirty;
+        const showClear = Boolean(raw.length > 0 || savedVal.length > 0);
+        clearBtn.hidden = !showClear;
+        wrap.classList.toggle('has-clear', showClear);
+      };
+
+      const commitFont = () => {
+        const nextVal = String(inp.value || '').trim();
+        if (nextVal === savedVal) {
+          delete fontDrafts[key];
+          syncControls();
+          return;
+        }
+        delete fontDrafts[key];
+        void saveOne(key, nextVal);
+      };
+
+      inp.addEventListener('input', syncControls);
+      inp.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          commitFont();
+        } else if (ev.key === 'Escape') {
+          ev.preventDefault();
+          inp.value = savedVal;
+          delete fontDrafts[key];
+          syncControls();
+        }
+      });
+
+      clearBtn.addEventListener('click', () => {
+        inp.value = '';
+        delete fontDrafts[key];
+        if (savedVal !== '') {
+          void saveOne(key, '');
+        } else {
+          syncControls();
+          inp.focus?.();
+        }
+      });
+
+      applyBtn.addEventListener('click', commitFont);
+
+      syncControls();
+      wrap.append(inp, clearBtn);
+      ctrlRow.append(wrap, applyBtn);
+      row.appendChild(ctrlRow);
+      return row;
+    }
+
     function renderForm(cfg, { force = false, preserveCompactDraft = false } = {}) {
       document.documentElement.toggleAttribute('data-sidebar-compact', Boolean(cfg?.sidebarCompact));
       const t = getT();
@@ -714,6 +830,7 @@
           return;
         }
         if (document.activeElement?.classList?.contains?.('smart-rename-input')) return;
+        if (document.activeElement?.classList?.contains?.('font-family-input') || hasDirtyFontDraft()) return;
         if (document.activeElement?.closest?.('.ai-tr-card') || aiTrState.dirty) {
           return;
         }
@@ -751,6 +868,7 @@
       if (!preserveCompactDraft) {
         compactDraftDirty = false;
         compactDraftValue = null;
+        fontDrafts = {};
       }
       if (!statsOn || cfg?.inlineStats === false) {
         expandedClusters.delete('inlineStats');
@@ -1176,6 +1294,12 @@
           if (key === 'placeholderStyle') {
             const segRow = buildStandardRow('placeholderStyle', cfg, t, statsOn, { segmented: true });
             if (segRow) body.appendChild(segRow);
+            continue;
+          }
+
+          if (key === 'chatFontFamily' || key === 'codeFontFamily') {
+            const fontRow = buildFontFamilyRow(key, cfg, t);
+            if (fontRow) body.appendChild(fontRow);
             continue;
           }
 

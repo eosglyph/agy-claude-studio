@@ -148,6 +148,8 @@ const DEFAULT_CONFIG = {
   paletteFollowSystem: false,
   glassEffect: true,
   sidebarGlassOpacity: 0,
+  chatFontFamily: '',
+  codeFontFamily: '',
   homeLayout: 'studio',
   homeRipple: true,
   composerRestyle: true,
@@ -310,6 +312,80 @@ function sanitizeSelectorList(raw) {
 }
 
 const PINNED_TOOLBAR_SIDECAR_RE = /^[a-zA-Z0-9._-]+\/[a-zA-Z0-9._/-]+$/;
+const FONT_FAMILY_MAX_LENGTH = 120;
+const FONT_FAMILY_MAX_SEGMENTS = 5;
+const CSS_GENERIC_FONT_FAMILIES = new Set([
+  'serif',
+  'sans-serif',
+  'monospace',
+  'cursive',
+  'fantasy',
+  'system-ui',
+  'ui-serif',
+  'ui-sans-serif',
+  'ui-monospace',
+  'ui-rounded',
+  'math',
+  'emoji',
+  'fangsong',
+]);
+const CSS_DISALLOWED_FONT_KEYWORDS = new Set([
+  'inherit',
+  'initial',
+  'unset',
+  'revert',
+  'revert-layer',
+  'default',
+  'none',
+  'normal',
+]);
+const FONT_FAMILY_SEGMENT_RE = /^[\p{L}\p{M}0-9 ._+-]+$/u;
+const FONT_FAMILY_HAS_ALNUM_RE = /[\p{L}0-9]/u;
+
+function parseFontFamilySegments(raw) {
+  if (typeof raw !== 'string') return null;
+  if (raw === '') return [];
+  if (raw.length > FONT_FAMILY_MAX_LENGTH || /[\x00-\x1f\x7f]/.test(raw)) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const parts = trimmed.split(',');
+  if (parts.length > FONT_FAMILY_MAX_SEGMENTS) return null;
+  const out = [];
+  for (const part of parts) {
+    const seg = part.trim().replace(/ {2,}/g, ' ');
+    if (
+      !seg ||
+      !FONT_FAMILY_SEGMENT_RE.test(seg) ||
+      !FONT_FAMILY_HAS_ALNUM_RE.test(seg) ||
+      CSS_DISALLOWED_FONT_KEYWORDS.has(seg.toLowerCase())
+    ) {
+      return null;
+    }
+    out.push(seg);
+  }
+  return out;
+}
+
+function isValidFontFamily(raw) {
+  const segs = parseFontFamilySegments(raw);
+  return Array.isArray(segs);
+}
+
+function sanitizeFontFamily(raw) {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  const segs = parseFontFamilySegments(trimmed);
+  return Array.isArray(segs) && segs.length > 0 ? segs.join(', ') : '';
+}
+
+function formatFontFamilyCss(raw) {
+  const segs = parseFontFamilySegments(typeof raw === 'string' ? raw.trim() : '');
+  if (!Array.isArray(segs) || segs.length === 0) return '';
+  return segs
+    .map((seg) => (CSS_GENERIC_FONT_FAMILIES.has(seg.toLowerCase()) ? seg.toLowerCase() : `"${seg}"`))
+    .join(', ');
+}
 
 function isValidPinnedToolbarSidecarId(raw) {
   const s = typeof raw === 'string' ? raw.trim().replace(/\/+$/, '') : '';
@@ -349,6 +425,9 @@ function validateConfigSetting(key, value) {
   if (key === 'compactCustomText') {
     return typeof value === 'string' && value.length <= 600 && !/\0/.test(value);
   }
+  if (key === 'chatFontFamily' || key === 'codeFontFamily') {
+    return isValidFontFamily(value);
+  }
   if (!Object.prototype.hasOwnProperty.call(CONFIG_VALIDATORS, key)) return false;
   const rule = CONFIG_VALIDATORS[key];
   if (rule === 'boolean') return typeof value === 'boolean';
@@ -381,6 +460,7 @@ function isAllFeaturesDisabled(cfg) {
   return cfg.language === 'en' && cfg.palette === 'host' && cfg.homeLayout === 'off' &&
     cfg.stepTimelineStyle === 'off' && cfg.mascot === 'off' && cfg.logoInk === 'host' &&
     cfg.pinRightPane === 'off' && cfg.effortSliderStyle === 'off' &&
+    !sanitizeFontFamily(cfg.chatFontFamily) && !sanitizeFontFamily(cfg.codeFontFamily) &&
     cfg.compactChatLayout !== true && cfg.windowUnreadBadge !== true &&
     cfg.sidebarPolish !== true && cfg.sidebarEmptyCollapse !== true &&
     cfg.sidebarExtensionsSection !== true && cfg.smartRenameMenu !== true &&
@@ -468,6 +548,8 @@ function sanitizeConfig(raw) {
   }
   out.compactCustomText =
     typeof out.compactCustomText === 'string' ? out.compactCustomText.replace(/\0/g, '').slice(0, 600) : '';
+  out.chatFontFamily = sanitizeFontFamily(out.chatFontFamily);
+  out.codeFontFamily = sanitizeFontFamily(out.codeFontFamily);
   out.configSchemaVersion =
     Number.isInteger(out.configSchemaVersion) && out.configSchemaVersion >= 1
       ? out.configSchemaVersion
@@ -828,7 +910,9 @@ function updateConfigSetting(key, value, configPath = CONFIG_FILE) {
   if (isFutureConfigSchema(raw)) return false;
   backupCorruptConfig(configPath);
   const unknownExtras = extractUnknownConfigKeys(raw, { excludeLegacy: true });
-  const next = { ...unknownExtras, ...readConfig(configPath), [key]: value };
+  const storedValue =
+    key === 'chatFontFamily' || key === 'codeFontFamily' ? sanitizeFontFamily(value) : value;
+  const next = { ...unknownExtras, ...readConfig(configPath), [key]: storedValue };
   writeFileAtomic(configPath, JSON.stringify(next, null, 2) + '\n');
   return true;
 }
@@ -3667,6 +3751,10 @@ module.exports = {
   I18N_COMPAT_FILE,
   REMOTE_I18N_COMPAT_URL,
   sanitizeSelectorList,
+  FONT_FAMILY_MAX_LENGTH,
+  isValidFontFamily,
+  sanitizeFontFamily,
+  formatFontFamilyCss,
   readI18nCompatData,
   readPeriodicOverride,
   resolveExtraI18nOptOutSelectors,

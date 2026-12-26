@@ -131,10 +131,11 @@
         id: 'appearance',
         iconKey: 'appearance',
         titleKey: 'grpAppearance',
-        keys: ['glassEffect', 'sidebarGlassOpacity', 'composerRestyle', 'sidebarRestyle', 'periodicSelector', 'effortSliderStyle', 'effortDockPill', 'orchestratorSwitch', 'orchestratorCompactIcon'],
+        keys: ['glassEffect', 'sidebarGlassOpacity', 'composerRestyle', 'sidebarRestyle', 'periodicSelector', 'effortSliderStyle', 'effortDockPill', 'orchestratorSwitch', 'orchestratorCompactIcon', 'chatFontFamily', 'codeFontFamily'],
         subgroups: [
           { beforeKey: 'glassEffect', titleKey: 'subSurfaceSkin' },
           { beforeKey: 'periodicSelector', titleKey: 'subModelWidgets' },
+          { beforeKey: 'chatFontFamily', titleKey: 'subChatTypography' },
         ],
       },
       {

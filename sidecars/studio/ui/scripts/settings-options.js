@@ -163,6 +163,8 @@
           Boolean(cfg.periodicSelector),
           cfg.effortSliderStyle !== 'off',
           cfg.orchestratorSwitch !== false,
+          Boolean(String(cfg.chatFontFamily || '').trim()),
+          Boolean(String(cfg.codeFontFamily || '').trim()),
         ];
         const on = flags.filter(Boolean).length;
         return { text: t.activeRatioBadge(on, flags.length), cls: '' };
@@ -233,6 +235,7 @@
     let lastFormRenderKey = '';
     let compactDraftDirty = false;
     let compactDraftValue = null;
+    let fontDrafts = {};
     let sidebarGlassDragging = false;
     let sidebarGlassDraftOpacity = null;
     let i18nPacksExpanded = false;

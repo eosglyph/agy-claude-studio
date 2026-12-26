@@ -67,6 +67,8 @@ Each run sends a short conversation digest and title instructions to the lightwe
 | `paletteFollowSystem` | `boolean` | `false` | Claude 和黑曜石的「外观」可选跟随系统（同步 Antigravity 当前明暗，无宿主信号时回退操作系统外观）、浅色或深色。选择浅色或深色即单独覆盖。 / For Claude and Obsidian, choose System (syncs with Antigravity’s resolved light/dark theme, with OS fallback), Light or Dark under Appearance. Selecting Light or Dark overrides it independently. |
 | `glassEffect` | `boolean` | `true` | 毛玻璃质感、浮层与侧边栏半透明基础开关 / Frosted glass & translucent chrome |
 | `sidebarGlassOpacity` | `number` (`0`–`100`) | `0` | 侧边栏不透明度（`100` 实色、`<100` 半透明磨砂、`0` 壁纸透底） / Sidebar opacity (`0` = full wallpaper passthrough) |
+| `chatFontFamily` | `string` (≤ 120 字符) | `''` | 对话正文字体族名（仅作用于用户消息与助手 Markdown 正文，保留宿主 `--font-sans` 回退；留空跟随宿主） / Local font family for conversation prose only (preserves host `--font-sans` fallback; blank keeps host default) |
+| `codeFontFamily` | `string` (≤ 120 字符) | `''` | 对话代码字体族名（仅作用于对话内行内代码与代码块内容，不影响复制按钮、编辑器、终端与首页波纹；留空跟随宿主） / Local font family for chat inline code & code blocks only (preserves host `--font-mono` fallback; blank keeps host default) |
 | `homeLayout` | `'studio'` \| `'classic'` \| `'off'` | `'studio'` | 新会话首页布局 / New conversation home layout |
 | `homeRipple` | `boolean` | `true` | 首页字符矩阵交互水波纹 / Interactive ASCII wave ripple on home screen |
 | `sidebarRestyle` | `boolean` | `true` | 侧边栏重塑与视觉统一 / Claude-style sidebar restyling |
