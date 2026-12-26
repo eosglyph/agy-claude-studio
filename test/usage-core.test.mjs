@@ -3438,3 +3438,54 @@ test('analyzeTrajectoryForUsage extracts forkParentId from parentReferences for 
     ''
   );
 });
+
+test('compareUsageRecordFreshness ranks keyed/full records above light-only/legacy records and blocks degraded empty full reads', () => {
+  const baseDay = {
+    '2026-12-21': { calls: 1, input: 100, output: 68, cacheRead: 0, cacheWrite: 0, total: 168, hours: Array(24).fill(0), models: {} },
+  };
+  const twoInterpolatedDays = {
+    '2026-12-20': { calls: 1, input: 50, output: 34, cacheRead: 0, cacheWrite: 0, total: 84, hours: Array(24).fill(0), models: {} },
+    '2026-12-21': { calls: 0, input: 50, output: 34, cacheRead: 0, cacheWrite: 0, total: 84, hours: Array(24).fill(0), models: {} },
+  };
+  const lightRec = {
+    cascadeId: 'c1',
+    stepCount: 1201,
+    lastModifiedSec: 1797847200,
+    calls: 1,
+    days: twoInterpolatedDays,
+    rootCallKey: 'rid:shared_001',
+    usageReadLightOnly: true,
+  };
+  const fullRecFewerDays = {
+    cascadeId: 'c1',
+    stepCount: 1201,
+    lastModifiedSec: 1797847200,
+    calls: 1,
+    days: baseDay,
+    rootCallKey: 'rid:shared_001',
+  };
+  const degradedEmptyFull = {
+    cascadeId: 'c1',
+    stepCount: 1201,
+    lastModifiedSec: 1797847200,
+    calls: 0,
+    days: {},
+  };
+  const legacyUnkeyed = {
+    cascadeId: 'c1',
+    stepCount: 1201,
+    lastModifiedSec: 1797847200,
+    calls: 1,
+    days: baseDay,
+  };
+  const probedLegacy = {
+    ...legacyUnkeyed,
+    rootCallKey: 'rid:sub_unique_001',
+    usageReadLightOnly: true,
+  };
+
+  assert.equal(usageCore.compareUsageRecordFreshness(fullRecFewerDays, lightRec), 1, 'verified full read beats light-only read even with fewer day buckets');
+  assert.equal(usageCore.compareUsageRecordFreshness(lightRec, fullRecFewerDays), -1, 'light-only read never overwrites verified full read');
+  assert.equal(usageCore.compareUsageRecordFreshness(degradedEmptyFull, lightRec), -1, 'degraded empty full read never beats positive light usage');
+  assert.equal(usageCore.compareUsageRecordFreshness(probedLegacy, legacyUnkeyed), 1, 'key-probed legacy subagent record updates legacy unkeyed record');
+});

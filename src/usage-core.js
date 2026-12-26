@@ -395,12 +395,18 @@
     const inForkSplit = hasForkOwnSplitRecord(incoming);
     const exForkSplit = hasForkOwnSplitRecord(existing);
     if (inForkSplit !== exForkSplit) return inForkSplit ? 1 : -1;
-    const inDays = incoming.days && typeof incoming.days === 'object' ? Object.keys(incoming.days).length : 0;
-    const exDays = existing.days && typeof existing.days === 'object' ? Object.keys(existing.days).length : 0;
-    if (inDays !== exDays) return inDays > exDays ? 1 : -1;
     const inRootKey = typeof incoming.rootCallKey === 'string' && incoming.rootCallKey.length > 0;
     const exRootKey = typeof existing.rootCallKey === 'string' && existing.rootCallKey.length > 0;
     if (inRootKey !== exRootKey) return inRootKey ? 1 : -1;
+    const inFullRead = incoming.usageReadLightOnly !== true;
+    const exFullRead = existing.usageReadLightOnly !== true;
+    if (inFullRead !== exFullRead) return inFullRead ? 1 : -1;
+    const inDays = incoming.days && typeof incoming.days === 'object' ? Object.keys(incoming.days).length : 0;
+    const exDays = existing.days && typeof existing.days === 'object' ? Object.keys(existing.days).length : 0;
+    if (inDays !== exDays) return inDays > exDays ? 1 : -1;
+    const inChecked = incoming.rootKeyChecked === true;
+    const exChecked = existing.rootKeyChecked === true;
+    if (inChecked !== exChecked) return inChecked ? 1 : -1;
     return 0;
   }
 

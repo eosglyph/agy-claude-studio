@@ -1499,10 +1499,12 @@ function sanitizeUsageCacheRecord(raw, fallbackId = '') {
     out.ownDays = sanitizeUsageDays(raw.ownDays);
     out.ownCalls = Math.floor(nonNegNum(raw.ownCalls));
   }
+  if (raw.usageReadLightOnly === true && !out.ownDays) out.usageReadLightOnly = true;
   const rootCallKeyRaw = typeof raw.rootCallKey === 'string' ? raw.rootCallKey.trim() : '';
   if (rootCallKeyRaw && rootCallKeyRaw.length <= 160 && !/\s/.test(rootCallKeyRaw)) {
     out.rootCallKey = rootCallKeyRaw;
   }
+  if (raw.rootKeyChecked === true && !out.rootCallKey) out.rootKeyChecked = true;
   return out;
 }
 

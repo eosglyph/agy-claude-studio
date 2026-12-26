@@ -967,7 +967,8 @@
   const laggingParentRetries = new Map(); // parentId -> { key: `${homeVersion}|${deficitKey}`, attempts }; bounded by active summaries/records
   const SHARED_ROOT_MAX_RETRIES = 1;
   const sharedRootRetries = new Map(); // id -> { key: homeVersion, attempts }; bounded by active summaries/records
-  const lightOnlySyncedIds = new Set();
+  const LEGACY_ROOT_KEY_BACKFILL_CAP = 200;
+  const legacyKeyBackfillFailed = new Map(); // id -> { version, retryAt }; bounded transient RPC failure cooldown
   let cachedLaggingRevision = -1;
   let cachedLaggingSize = -1;
   let cachedLaggingDeficits = new Map();
@@ -1047,7 +1048,7 @@
       unsplitForkRetries.clear();
       laggingParentRetries.clear();
       sharedRootRetries.clear();
-      lightOnlySyncedIds.clear();
+      legacyKeyBackfillFailed.clear();
       cachedLaggingRevision = -1;
       cachedLaggingSize = -1;
       cachedLaggingDeficits = new Map();
@@ -1715,12 +1716,65 @@
     return false;
   }
 
-  function hasUnkeyedNonOrphanHistory(excludeId) {
+  function isSubagentSum(sum) {
+    if (typeof usageCore?.isSubagentSummary === 'function') return usageCore.isSubagentSummary(sum);
+    const meta = sum?.trajectoryMetadata;
+    return Boolean(meta?.parentConversationId) || Number(meta?.nestingDepth || 0) > 0;
+  }
+
+  function isRecordVersionCurrent(id, sum, rec) {
+    if (!rec || !sum) return false;
+    if (rec.homeVersion != null) return rec.homeVersion === homeUsageVersion(id, sum);
+    return rec.lastModifiedSec === Math.floor(timeSec(sum.lastModifiedTime)) &&
+      (isCloudUsage(id, sum) || (rec.summaryStepCount ?? rec.stepCount) === Number(sum.stepCount || 0));
+  }
+
+  function isRecordLightOnly(rec) {
+    return Boolean(rec && rec.usageReadLightOnly === true && !hasForkOwnDays(rec));
+  }
+
+  function isLegacyKeyBackfillCooldown(id, sum, now = Date.now()) {
+    const failed = legacyKeyBackfillFailed.get(id);
+    if (!failed) return false;
+    if (failed.version !== homeUsageVersion(id, sum) || now >= failed.retryAt) {
+      legacyKeyBackfillFailed.delete(id);
+      manualFailedRevision++;
+      return false;
+    }
+    return true;
+  }
+
+  function isAccessibleUnkeyedLegacyParent(otherId, otherRec, targetId, targetSum, state, now = Date.now()) {
+    if (!otherId || otherId === targetId || !otherRec) return false;
+    if (otherRec.orphanLocal === true || otherRec.deleted === true || isCloudUsage(otherId, otherRec)) return false;
+    if (!hasHistoricalUsage(otherRec) || otherRec.rootCallKey || otherRec.rootKeyChecked === true) return false;
+    const summaries = homeSummaries(state);
+    if (!summaries || !Object.hasOwn(summaries, otherId)) return false;
+    const otherSum = unwrapHomeSummary(summaries[otherId]);
+    if (!otherSum || otherSum.orphanLocal === true || isCloudUsage(otherId, otherSum)) return false;
+    if (isLegacyKeyBackfillCooldown(otherId, otherSum, now) || isManualFailedCooldown(otherId, otherSum, now)) return false;
+    const otherCreatedSec = timeSec(otherSum.createdTime);
+    const targetModSec = timeSec(targetSum?.lastModifiedTime) || Number(usageRecords.get(targetId)?.lastModifiedSec || 0);
+    if (otherCreatedSec > 0 && targetModSec > 0 && otherCreatedSec > targetModSec + 60) return false;
+    return true;
+  }
+
+  function hasAccessibleUnkeyedLegacyParentFor(id, sum, state = cachedStore?.getState(), now = Date.now()) {
+    if (!state || !canCallGeneratorMetadataLight(cachedSvc ? { svc: cachedSvc } : null)) return false;
     for (const [otherId, otherRec] of usageRecords.entries()) {
-      if (otherId === excludeId || !otherRec || otherRec.orphanLocal === true) continue;
-      if (hasHistoricalUsage(otherRec) && !otherRec.rootCallKey) return true;
+      if (isAccessibleUnkeyedLegacyParent(otherId, otherRec, id, sum, state, now)) return true;
     }
     return false;
+  }
+
+  function isLegacyUnkeyedSubagentCandidate(id, sum) {
+    if (!sum) return false;
+    const rec = usageRecords.get(id);
+    if (!rec || rec.orphanLocal === true || rec.deleted === true) return false;
+    if (isCloudUsage(id, sum) || isCloudUsage(id, rec)) return false;
+    if (!hasHistoricalUsage(rec) || rec.rootCallKey || rec.rootKeyChecked === true) return false;
+    if (rec.forkParentId || hasForkOwnDays(rec)) return false;
+    return Boolean(rec.subagent === true || isSubagentSum(sum));
   }
 
   function getSharedRootAttempts(id, sum) {
@@ -1737,18 +1791,22 @@
   function isSharedRootUnsplitNeedingUpgrade(id, sum) {
     if (!sum) return false;
     const rec = usageRecords.get(id);
-    if (!rec || !rec.rootCallKey || hasForkOwnDays(rec)) return false;
-    // Only light-only records (orphanLocal or step-less light reads) lacked parentReferences inspection;
-    // never re-scan root conversations already analyzed with full steps.
-    const wasLightOnly = rec.orphanLocal === true || Number(rec.stepCount || 0) === 0 || lightOnlySyncedIds.has(id);
-    if (!wasLightOnly) return false;
+    if (!rec || !rec.rootCallKey || !isRecordLightOnly(rec)) return false;
     if (!hasPeerWithRootCallKey(id, rec.rootCallKey)) return false;
     return getSharedRootAttempts(id, sum) < SHARED_ROOT_MAX_RETRIES;
   }
 
+  function isLightOnlyAwaitingLegacyBackfill(id, sum, state = cachedStore?.getState(), now = Date.now()) {
+    if (!sum) return false;
+    const rec = usageRecords.get(id);
+    if (!rec || !rec.rootCallKey || !isRecordLightOnly(rec)) return false;
+    if (hasPeerWithRootCallKey(id, rec.rootCallKey)) return false;
+    return hasAccessibleUnkeyedLegacyParentFor(id, sum, state, now);
+  }
+
   function noteSharedRootAttempt(id, sum, wasUpgrade, rec = null) {
     if (!wasUpgrade || !sum) return;
-    if (rec && hasForkOwnDays(rec)) {
+    if (rec && (hasForkOwnDays(rec) || !isRecordLightOnly(rec))) {
       if (sharedRootRetries.delete(id)) manualFailedRevision++;
       return;
     }
@@ -1759,15 +1817,6 @@
     if (nextAttempts >= SHARED_ROOT_MAX_RETRIES) manualFailedRevision++;
   }
 
-  function shouldUpgradeLightRecordToFull(id, sum, rec) {
-    if (!rec || !rec.rootCallKey || hasForkOwnDays(rec)) return false;
-    if (hasPeerWithRootCallKey(id, rec.rootCallKey)) return true;
-    // Pre-fix caches may hold active parent records without rootCallKey; inspect orphanLocal
-    // once via bounded full trajectory so cloned side-questions split immediately on upgrade.
-    if (sum?.orphanLocal === true && hasUnkeyedNonOrphanHistory(id)) return true;
-    return false;
-  }
-
   function isUnsplitForkNeedingSplit(id, sum) {
     if (!sum) return false;
     if (isSharedRootUnsplitNeedingUpgrade(id, sum)) return true;
@@ -1776,7 +1825,7 @@
     return Boolean(!rec || !hasForkOwnDays(rec));
   }
 
-  function isCurrentUsage(id, sum) {
+  function isCurrentUsage(id, sum, includeLegacyMigration = false, state = cachedStore?.getState(), now = Date.now()) {
     const rec = usageRecords.get(id);
     if (!rec) return false;
     const forkParentId = summaryForkParentId(sum, id);
@@ -1788,9 +1837,11 @@
     }
     if (isLaggingParentNeedingRefresh(id, sum)) return false;
     if (isSharedRootUnsplitNeedingUpgrade(id, sum)) return false;
-    if (rec.homeVersion != null) return rec.homeVersion === homeUsageVersion(id, sum);
-    return rec.lastModifiedSec === Math.floor(timeSec(sum.lastModifiedTime)) &&
-      (isCloudUsage(id, sum) || (rec.summaryStepCount ?? rec.stepCount) === Number(sum.stepCount || 0));
+    if (includeLegacyMigration) {
+      if (isLegacyUnkeyedSubagentCandidate(id, sum)) return false;
+      if (isLightOnlyAwaitingLegacyBackfill(id, sum, state, now)) return false;
+    }
+    return isRecordVersionCurrent(id, sum, rec);
   }
 
   function recordUsage(id, rec, sum) {
@@ -1812,11 +1863,13 @@
     }
     if (sum) rec.homeVersion = homeUsageVersion(id, sum);
     if (sum?.orphanLocal) rec.orphanLocal = true;
+    if (hasForkOwnDays(rec)) delete rec.usageReadLightOnly;
+    if (rec.rootCallKey) delete rec.rootKeyChecked;
     deferredUsage.delete(id);
     if (manualFailedUsage.delete(id)) manualFailedRevision++;
+    if (legacyKeyBackfillFailed.delete(id)) manualFailedRevision++;
     if (hasForkOwnDays(rec) && unsplitForkRetries.delete(id)) manualFailedRevision++;
-    if (hasForkOwnDays(rec) && sharedRootRetries.delete(id)) manualFailedRevision++;
-    if (Number(rec.stepCount || 0) > 0 && !rec.orphanLocal) lightOnlySyncedIds.delete(id);
+    if ((hasForkOwnDays(rec) || !isRecordLightOnly(rec)) && sharedRootRetries.delete(id)) manualFailedRevision++;
     if (rec.homeVersion !== previous?.homeVersion || rec.calls !== previous?.calls ||
         JSON.stringify(rec) !== JSON.stringify(previous)) {
       usageRecords.set(id, rec);
@@ -1865,8 +1918,8 @@
     return combined;
   }
 
-  function isUnsyncedUsage(id, sum, includeArchived = false) {
-    return Boolean(sum && (includeArchived || !sum.annotations?.archived) && !isCurrentUsage(id, sum));
+  function isUnsyncedUsage(id, sum, includeArchived = false, state = cachedStore?.getState(), now = Date.now()) {
+    return Boolean(sum && (includeArchived || !sum.annotations?.archived) && !isCurrentUsage(id, sum, includeArchived, state, now));
   }
 
   function isManualFailedCooldown(id, sum, now = Date.now()) {
@@ -1880,8 +1933,8 @@
     return true;
   }
 
-  function isManualSyncEligible(id, sum, now = Date.now()) {
-    return isUnsyncedUsage(id, sum, true) && !isManualFailedCooldown(id, sum, now);
+  function isManualSyncEligible(id, sum, now = Date.now(), state = cachedStore?.getState()) {
+    return isUnsyncedUsage(id, sum, true, state, now) && !isManualFailedCooldown(id, sum, now);
   }
 
   // Keep memory/localStorage bounded: only the most recently active deleted records survive.
@@ -1900,7 +1953,7 @@
       unsplitForkRetries.delete(id);
       laggingParentRetries.delete(id);
       sharedRootRetries.delete(id);
-      lightOnlySyncedIds.delete(id);
+      legacyKeyBackfillFailed.delete(id);
       removedUsageIds.set(id, { lastModifiedSec, calls });
     }
   }
@@ -2013,14 +2066,120 @@
     return { ...sum, lastModifiedTime: file.mtimeSec };
   }
 
+  async function fetchRootCallKeyLight(id, h, timeoutMs = 4000, shouldContinue = null) {
+    let pageToken = '';
+    const seenTokens = new Set();
+    for (let page = 0; page < 2; page += 1) {
+      if (typeof shouldContinue === 'function' && !shouldContinue()) return null;
+      const body = await fetchGeneratorMetadataPage(id, h, pageToken, timeoutMs);
+      if (!body || typeof body !== 'object') return page === 0 ? null : { key: '', complete: false };
+      const key = typeof usageCore?.extractRootCallKey === 'function'
+        ? usageCore.extractRootCallKey(body.generatorMetadata)
+        : '';
+      if (key) return { key, complete: true };
+      const next = typeof body.nextPageToken === 'string' ? body.nextPageToken : '';
+      if (!next || seenTokens.has(next)) return { key: '', complete: !next };
+      seenTokens.add(next);
+      pageToken = next;
+    }
+    return { key: '', complete: false };
+  }
+
+  async function backfillLegacyRootCallKeys(targetId, targetSum, targetRootCallKey, h, shouldContinue, backfillState) {
+    if (!backfillState || !targetRootCallKey || !canCallGeneratorMetadataLight(h)) return false;
+    if (hasPeerWithRootCallKey(targetId, targetRootCallKey)) return true;
+    if (backfillState.count >= LEGACY_ROOT_KEY_BACKFILL_CAP) return false;
+    const state = h?.store?.getState?.();
+    if (!state) return false;
+    const preferredIds = new Set();
+    const meta = targetSum?.trajectoryMetadata;
+    if (typeof meta?.parentConversationId === 'string' && meta.parentConversationId.trim()) {
+      preferredIds.add(meta.parentConversationId.trim());
+    }
+    if (typeof meta?.rootConversationId === 'string' && meta.rootConversationId.trim()) {
+      preferredIds.add(meta.rootConversationId.trim());
+    }
+    const candidates = [];
+    const now = Date.now();
+    for (const [otherId, otherRec] of usageRecords.entries()) {
+      if (backfillState.attemptedIds.has(otherId)) continue;
+      if (!isAccessibleUnkeyedLegacyParent(otherId, otherRec, targetId, targetSum, state, now)) continue;
+      candidates.push([otherId, otherRec, preferredIds.has(otherId) ? 1 : 0, Number(otherRec.lastModifiedSec || 0)]);
+    }
+    if (candidates.length === 0) return false;
+    candidates.sort((a, b) => (b[2] !== a[2] ? b[2] - a[2] : b[3] - a[3]));
+
+    for (let i = 0; i < candidates.length && backfillState.count < LEGACY_ROOT_KEY_BACKFILL_CAP; i += 1) {
+      if (!shouldContinue()) return false;
+      const [otherId, otherRec] = candidates[i];
+      if (usageRecords.get(otherId) !== otherRec) continue;
+      const otherSum = currentHomeSummary(h.store, otherId);
+      if (!otherSum || otherSum.orphanLocal === true || isCloudUsage(otherId, otherSum)) continue;
+      backfillState.attemptedIds.add(otherId);
+      backfillState.count += 1;
+      let res = null;
+      try {
+        res = await fetchRootCallKeyLight(otherId, h, 4000, shouldContinue);
+      } catch {
+        res = null;
+      }
+      if (!shouldContinue()) return false;
+      if (!res) {
+        legacyKeyBackfillFailed.set(otherId, { version: homeUsageVersion(otherId, otherSum), retryAt: Date.now() + 300000 });
+        manualFailedRevision++;
+        continue;
+      }
+      if (usageRecords.get(otherId) !== otherRec) continue;
+      const nextOther = { ...otherRec };
+      const otherIsSubagent = Boolean(otherRec.subagent === true || isSubagentSum(otherSum));
+      if (res.key) {
+        nextOther.rootCallKey = res.key;
+        delete nextOther.rootKeyChecked;
+        if (otherIsSubagent && !hasForkOwnDays(nextOther)) {
+          nextOther.usageReadLightOnly = true;
+        }
+      } else if (!otherIsSubagent) {
+        nextOther.rootKeyChecked = true;
+      } else {
+        continue;
+      }
+      if (legacyKeyBackfillFailed.delete(otherId)) manualFailedRevision++;
+      usageRecords.set(otherId, nextOther);
+      dirtyUsageIds.add(otherId);
+      deletedFlagMutations.delete(otherId);
+      removedUsageIds.delete(otherId);
+      usageCacheDirty = true;
+      usageRevision++;
+      backfillState.dirtyCount += 1;
+      if (res.key) {
+        backfillState.backfilledIds.push(otherId);
+        if (res.key === targetRootCallKey) return true;
+      }
+    }
+    return hasPeerWithRootCallKey(targetId, targetRootCallKey);
+  }
+
   function planHomeRead(id, sum, h, manual = false) {
     const cloud = isCloudUsage(id, sum);
     if (cloud) return { cloud };
+    const existingRec = usageRecords.get(id);
+    const hasLightRpc = canCallGeneratorMetadataLight(h);
+    const storeState = h?.store?.getState?.() || cachedStore?.getState?.();
+    if (manual && existingRec && isRecordVersionCurrent(id, sum, existingRec)) {
+      if (isLightOnlyAwaitingLegacyBackfill(id, sum, storeState)) {
+        return { light: false, manual: true, steps: null, isFork: false, legacyBackfillOnly: true };
+      }
+      if (hasLightRpc && isLegacyUnkeyedSubagentCandidate(id, sum)) {
+        const localFile = localConversationFiles.get(id);
+        const isLarge = Number(sum?.stepCount || 0) > LARGE_LOCAL_CONVO_STEPS ||
+          Number(localFile?.size || 0) >= LARGE_LOCAL_CONVO_BYTES;
+        return { light: false, manual: true, steps: null, isFork: false, legacySubagentKeyProbe: true, isLarge };
+      }
+    }
     const state = readProviderState(findCascadeAgentStateProvider(id, null, { fastOnly: true }));
     const steps = freshLocalSteps(state, id, sum);
     const complete = completeLocalPayload(state, steps, id);
     if (complete) return { complete };
-    const hasLightRpc = canCallGeneratorMetadataLight(h);
     const localFile = localConversationFiles.get(id);
     const isFork = Boolean(summaryForkParentId(sum, id)) || isSharedRootUnsplitNeedingUpgrade(id, sum);
     // Giant local conversations (1000+ steps or >=8MB .db) and orphan files without Redux
@@ -2045,8 +2204,11 @@
     return light || manual || mayReadFullOnHome(sum) ? { light, manual, steps, isFork } : null;
   }
 
-  async function readHomeUsage(id, sum, h, plan, shouldContinue) {
-    const { cloud, complete, light, lightOnly, manual, steps, isFork } = plan;
+  async function readHomeUsage(id, sum, h, plan, shouldContinue, backfillState = null) {
+    const {
+      cloud, complete, light, lightOnly, manual, steps, isFork,
+      legacySubagentKeyProbe, legacyBackfillOnly, isLarge,
+    } = plan;
     const effectiveSum = enrichSummaryWithLocalFile(id, sum);
     if (complete) return usageCore.analyzeTrajectoryForUsage(complete, effectiveSum, id);
     let lightTriedApprox = false;
@@ -2085,19 +2247,68 @@
       }
       return null;
     };
+    const tryUpgradeLightToFull = async (lightRec) => {
+      if (!lightRec || !lightRec.rootCallKey || hasForkOwnDays(lightRec)) return lightRec;
+      lightRec.usageReadLightOnly = true;
+      let collided = hasPeerWithRootCallKey(id, lightRec.rootCallKey);
+      if (!collided && backfillState) {
+        collided = await backfillLegacyRootCallKeys(id, sum, lightRec.rootCallKey, h, shouldContinue, backfillState);
+        if (!shouldContinue()) return null;
+      }
+      if (collided) {
+        const fullRec = await readFullTrajectory();
+        if (!shouldContinue()) return null;
+        // Preserve known positive light usage if the full trajectory response is empty or degraded.
+        if (fullRec && hasHistoricalUsage(fullRec) && compareUsageFreshness(fullRec, lightRec) >= 0) {
+          return fullRec;
+        }
+      }
+      return lightRec;
+    };
+
+    if (legacyBackfillOnly) {
+      const existing = usageRecords.get(id);
+      if (!existing || !existing.rootCallKey || !isRecordLightOnly(existing)) return null;
+      const probed = { ...existing, usageReadLightOnly: true };
+      return await tryUpgradeLightToFull(probed);
+    }
+
+    if (legacySubagentKeyProbe) {
+      const existing = usageRecords.get(id);
+      if (!existing) return null;
+      let res = null;
+      try {
+        res = await fetchRootCallKeyLight(id, h, manual ? 8000 : 4000, shouldContinue);
+      } catch {
+        res = null;
+      }
+      if (!shouldContinue() || !res) return null;
+      if (res.key) {
+        const probed = { ...existing, rootCallKey: res.key, usageReadLightOnly: true };
+        delete probed.rootKeyChecked;
+        return await tryUpgradeLightToFull(probed);
+      }
+      if (!isLarge) {
+        const fullRec = await readFullTrajectory();
+        if (!shouldContinue()) return null;
+        if (fullRec && hasHistoricalUsage(fullRec) && compareUsageFreshness(fullRec, existing) >= 0) {
+          if (!fullRec.rootCallKey) fullRec.rootKeyChecked = true;
+          return fullRec;
+        }
+        return null;
+      }
+      return { ...existing, rootKeyChecked: true };
+    }
+
     if (light) {
       const rec = await tryLightMetadata(!lightOnly);
       if (rec) {
         if (lightOnly) {
-          if (shouldUpgradeLightRecordToFull(id, sum, rec)) {
-            const fullRec = await readFullTrajectory();
-            if (fullRec) {
-              lightOnlySyncedIds.delete(id);
-              return fullRec;
-            }
-          }
-          lightOnlySyncedIds.add(id);
+          // Record actual light-only provenance on the record so summaryStepCount > 0 never erases it.
+          rec.usageReadLightOnly = true;
+          return await tryUpgradeLightToFull(rec);
         }
+        if (isSubagentSum(effectiveSum)) rec.usageReadLightOnly = true;
         return rec;
       }
       if (lightOnly) return null;
@@ -2105,13 +2316,15 @@
     if (!shouldContinue() || (!cloud && !manual && !mayReadFullOnHome(sum))) return null;
     const fullRec = await readFullTrajectory();
     if (fullRec) {
-      lightOnlySyncedIds.delete(id);
+      if (!fullRec.rootCallKey && !fullRec.forkParentId && isLegacyUnkeyedSubagentCandidate(id, sum)) {
+        fullRec.rootKeyChecked = true;
+      }
       return fullRec;
     }
     // Fall back to lightweight generator metadata (approximate dates allowed) when full trajectory read failed or timed out.
     if (manual && !cloud && !isFork && !lightTriedApprox && canCallGeneratorMetadataLight(h)) {
       const fallbackRec = await tryLightMetadata(false);
-      if (fallbackRec) lightOnlySyncedIds.add(id);
+      if (fallbackRec) fallbackRec.usageReadLightOnly = true;
       return fallbackRec;
     }
     return null;
@@ -2178,6 +2391,15 @@
     }
     for (const id of laggingParentRetries.keys()) {
       if (!presentIds.has(id)) laggingParentRetries.delete(id);
+    }
+    for (const id of sharedRootRetries.keys()) {
+      if (!presentIds.has(id)) sharedRootRetries.delete(id);
+    }
+    for (const id of legacyKeyBackfillFailed.keys()) {
+      if (!presentIds.has(id)) {
+        legacyKeyBackfillFailed.delete(id);
+        manualFailedRevision++;
+      }
     }
     const hasCompleteLocalInventory = !hasUsageBridge() || Boolean(
       localFilesLoaded &&
@@ -2361,7 +2583,7 @@
     return localFile ? makeOrphanSummary(localFile) : null;
   }
 
-  async function updateHomeUsage(id, sum, h, plan, canContinue = () => !runtime.destroyed, manual = false) {
+  async function updateHomeUsage(id, sum, h, plan, canContinue = () => !runtime.destroyed, manual = false, backfillState = null) {
     const previous = usageRecords.get(id);
     const priorLaggingInfo = getLaggingParentDeficits().get(id) || null;
     const priorSharedRootUpgrade = isSharedRootUnsplitNeedingUpgrade(id, sum);
@@ -2371,7 +2593,7 @@
       return current && (manual || !current.annotations?.archived) && homeUsageVersion(id, current) === homeUsageVersion(id, sum);
     };
     try {
-      const rec = await readHomeUsage(id, sum, h, plan, isCurrent);
+      const rec = await readHomeUsage(id, sum, h, plan, isCurrent, backfillState);
       if (!isCurrent()) return;
       if (recordUsage(id, rec, sum)) {
         noteUnsplitForkAttempt(id, sum, rec);
@@ -2443,9 +2665,10 @@
       const { h } = job;
       const work = [];
       const now = Date.now();
-      for (const [id, raw] of Object.entries(allHomeSummaries(h.store.getState()))) {
+      const syncState = h.store.getState();
+      for (const [id, raw] of Object.entries(allHomeSummaries(syncState))) {
         const sum = unwrapHomeSummary(raw);
-        if (isManualSyncEligible(id, sum, now)) work.push([id, timeSec(sum.lastModifiedTime)]);
+        if (isManualSyncEligible(id, sum, now, syncState)) work.push([id, timeSec(sum.lastModifiedTime)]);
       }
       const laggingDeficits = getLaggingParentDeficits();
       const manualPriority = (id) => {
@@ -2462,6 +2685,7 @@
       });
       const pendingIds = new Set(work.map((entry) => entry[0]));
       const reQueuedSharedRootIds = new Set();
+      const legacyBackfillState = { attemptedIds: new Set(), count: 0, dirtyCount: 0, backfilledIds: [] };
       job.total = work.length;
       let dirtySinceSave = 0;
       let lastSaveAt = Date.now();
@@ -2473,23 +2697,32 @@
         await new Promise((resolve) => setTimeout(resolve, 0));
         if (!canContinue()) break;
         const sum = currentHomeSummary(h.store, id);
-        if (isManualSyncEligible(id, sum)) {
+        const curState = h.store.getState();
+        if (isManualSyncEligible(id, sum, Date.now(), curState)) {
           const revBefore = usageRevision;
-          await updateHomeUsage(id, sum, h, planHomeRead(id, sum, h, true), canContinue, true);
+          await updateHomeUsage(id, sum, h, planHomeRead(id, sum, h, true), canContinue, true, legacyBackfillState);
           if (usageRevision !== revBefore) {
-            // If syncing this record exposed a shared rootCallKey with a previously light-only
-            // orphanLocal/large peer (synced before its parent), enqueue that peer once for full fork split.
-            const syncedKey = usageRecords.get(id)?.rootCallKey;
-            if (syncedKey) {
+            // If syncing this record or backfilling legacy parent keys exposed a shared rootCallKey
+            // with a previously light-only orphanLocal/large peer, enqueue that peer once for full fork split.
+            const keySources = [id, ...legacyBackfillState.backfilledIds];
+            legacyBackfillState.backfilledIds.length = 0;
+            const seenKeys = new Set();
+            const postState = h.store.getState();
+            for (let ki = 0; ki < keySources.length; ki += 1) {
+              const srcId = keySources[ki];
+              const syncedKey = usageRecords.get(srcId)?.rootCallKey;
+              if (!syncedKey || seenKeys.has(syncedKey)) continue;
+              seenKeys.add(syncedKey);
               for (const [peerId, peerRec] of usageRecords.entries()) {
                 if (
                   peerId === id ||
+                  peerId === srcId ||
                   peerRec?.rootCallKey !== syncedKey ||
                   pendingIds.has(peerId) ||
                   reQueuedSharedRootIds.has(peerId)
                 ) continue;
                 const peerSum = currentHomeSummary(h.store, peerId);
-                if (peerSum && isSharedRootUnsplitNeedingUpgrade(peerId, peerSum) && isManualSyncEligible(peerId, peerSum)) {
+                if (peerSum && isSharedRootUnsplitNeedingUpgrade(peerId, peerSum) && isManualSyncEligible(peerId, peerSum, Date.now(), postState)) {
                   work.push([peerId, timeSec(peerSum.lastModifiedTime)]);
                   pendingIds.add(peerId);
                   reQueuedSharedRootIds.add(peerId);
@@ -2497,7 +2730,8 @@
                 }
               }
             }
-            dirtySinceSave++;
+            dirtySinceSave += 1 + legacyBackfillState.dirtyCount;
+            legacyBackfillState.dirtyCount = 0;
             const nowMs = Date.now();
             if (!savedOnce || dirtySinceSave >= HISTORY_SYNC_SAVE_BATCH || nowMs - lastSaveAt >= HISTORY_SYNC_SAVE_MS) {
               saveUsageCache();
@@ -2505,6 +2739,9 @@
               dirtySinceSave = 0;
               lastSaveAt = nowMs;
             }
+          } else {
+            legacyBackfillState.backfilledIds.length = 0;
+            legacyBackfillState.dirtyCount = 0;
           }
         }
         job.done++;
@@ -2661,10 +2898,13 @@
         now < unsyncedCountCache.nextRetryAt) return unsyncedCountCache.count;
     let count = 0;
     for (const [id, raw] of Object.entries(allHomeSummaries(state))) {
-      if (isManualSyncEligible(id, unwrapHomeSummary(raw), now)) count++;
+      if (isManualSyncEligible(id, unwrapHomeSummary(raw), now, state)) count++;
     }
     let nextRetryAt = Infinity;
     for (const entry of manualFailedUsage.values()) {
+      if (entry.retryAt < nextRetryAt) nextRetryAt = entry.retryAt;
+    }
+    for (const entry of legacyKeyBackfillFailed.values()) {
       if (entry.retryAt < nextRetryAt) nextRetryAt = entry.retryAt;
     }
     unsyncedCountCache = {
