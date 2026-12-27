@@ -2549,16 +2549,43 @@ test('yieldOfficialI18n toggle: createDomTranslator supports false override, liv
     assert.equal(btn.textContent, '偏好设置');
     assert.equal(doc.documentElement.getAttribute('lang'), 'ja', 'forced plugin translation must not clobber official host html[lang]');
 
-    // 6. Flip yieldOfficialI18n -> true: immediately yields and reverts injected translations without clobbering html[lang]
+    // 6. Flip yieldOfficialI18n -> true on CJK official host ('ja'): yields and keeps CJK attr & official html[lang]
     translator.setLanguage('zh-CN', doc, true, 'full', true);
     assert.equal(translator.yieldOfficialI18n, true);
     assert.equal(translator.yieldedToOfficial, true);
     assert.equal(translator.officialHostLocale, 'ja');
     assert.equal(doc.documentElement.getAttribute('data-ag-cs-i18n-yield'), 'ja');
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-cjk'), '1');
     assert.equal(btn.textContent, 'Preferences');
     assert.equal(doc.documentElement.getAttribute('lang'), 'ja');
 
-    // 7. Re-enable forced translation then revert(): cleans up plugin DOM and data-ag-cs-cjk without clobbering official html[lang]
+    // 6b. Non-CJK official host ('fr'): toggling yieldOfficialI18n false -> true clears stale data-ag-cs-cjk
+    hostUiLang = 'fr';
+    doc.documentElement.setAttribute('lang', 'fr');
+    translator.setLanguage('zh-CN', doc, false, 'full', false);
+    assert.equal(btn.textContent, '偏好设置');
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-cjk'), '1');
+    translator.setLanguage('zh-CN', doc, false, 'full', true);
+    assert.equal(translator.officialHostLocale, 'fr');
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-i18n-yield'), 'fr');
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-cjk'), null, 'non-CJK official yield must clear stale data-ag-cs-cjk');
+    assert.equal(doc.documentElement.getAttribute('lang'), 'fr');
+    assert.equal(btn.textContent, 'Preferences');
+
+    // 6c. On English host, toggling yieldOfficialI18n without forceReload updates flag without reverting/re-walking DOM
+    hostUiLang = 'en';
+    doc.documentElement.setAttribute('lang', 'en');
+    translator.setLanguage('zh-CN', doc, false, 'full', true);
+    assert.equal(btn.textContent, '偏好设置');
+    const obsCountBefore = observers.length;
+    translator.setLanguage('zh-CN', doc, false, 'full', false);
+    assert.equal(translator.yieldOfficialI18n, false);
+    assert.equal(observers.length, obsCountBefore, 'toggling yieldOfficialI18n on English host must not recreate observer/rewalk DOM');
+    assert.equal(btn.textContent, '偏好设置');
+
+    // 7. Re-enable forced translation on 'ja' then revert(): cleans up plugin DOM and data-ag-cs-cjk without clobbering official html[lang]
+    hostUiLang = 'ja';
+    doc.documentElement.setAttribute('lang', 'ja');
     translator.setLanguage('zh-CN', doc, true, 'full', false);
     assert.equal(btn.textContent, '偏好设置');
     translator.revert(doc);
@@ -2834,16 +2861,47 @@ test('yieldOfficialI18n live hot-toggle in Swarm mountSidecar (sidecar-core.js) 
     }
     assert.equal(setLangCalls, 0, 'officialLangObserver must NOT loop when yieldOfficialI18n=false');
 
-    // Hot-toggle yieldOfficialI18n -> true
-    api.refreshConfig({ yieldOfficialI18n: true });
-    assert.equal(setLangCalls, 1);
+    // Hot-toggle yieldOfficialI18n -> true via refreshDelta (RendererConfigDeltaV1 decoding default back to true)
+    const decodeDelta = (_prev, wire, expectedHash) => {
+      if (!wire || wire._d !== 1 || wire.codeHash !== expectedHash) return null;
+      return { ...cdp.RENDERER_DEFAULTS, ...wire, codeHash: expectedHash };
+    };
+    api.destroy();
+    const apiDelta = sidecarCore.mountSidecar(
+      { ...cdp.RENDERER_DEFAULTS, language: 'zh-CN', yieldOfficialI18n: false, codeHash: 'h-yield-delta' },
+      decodeDelta
+    );
+    assert.equal(btn.textContent, '偏好设置');
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-i18n-yield'), null);
+
+    const deltaBackToTrue = cdp.buildRendererConfigDelta(
+      { ...cdp.DEFAULT_CONFIG, language: 'zh-CN', yieldOfficialI18n: true },
+      'h-yield-delta'
+    );
+    assert.equal(Object.hasOwn(deltaBackToTrue, 'yieldOfficialI18n'), false);
+    assert.equal(apiDelta.refreshDelta(deltaBackToTrue), true);
     assert.equal(doc.documentElement.getAttribute('data-ag-cs-i18n-yield'), 'ja');
     assert.equal(mockWin.__agCsI18n.yieldedToOfficial, true);
     assert.equal(btn.textContent, 'Preferences');
 
-    api.destroy();
+    // Non-CJK official locale ('fr') via refreshDelta: false -> true clears stale data-ag-cs-cjk
+    hostUiLang = 'fr';
+    doc.documentElement.setAttribute('lang', 'fr');
+    const deltaFrFalse = cdp.buildRendererConfigDelta(
+      { ...cdp.DEFAULT_CONFIG, language: 'zh-CN', yieldOfficialI18n: false },
+      'h-yield-delta'
+    );
+    assert.equal(apiDelta.refreshDelta(deltaFrFalse), true);
+    assert.equal(btn.textContent, '偏好设置');
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-cjk'), '1');
+    assert.equal(apiDelta.refreshDelta(deltaBackToTrue), true);
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-i18n-yield'), 'fr');
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-cjk'), null, 'Swarm non-CJK yield must drop stale data-ag-cs-cjk');
+    assert.equal(btn.textContent, 'Preferences');
+
+    apiDelta.destroy();
     assert.equal(rootLangObs.active, false);
-    assert.equal(doc.documentElement.getAttribute('lang'), 'ja');
+    assert.equal(doc.documentElement.getAttribute('lang'), 'fr');
   } finally {
     globalThis.window = prevWin;
     globalThis.document = prevDoc;

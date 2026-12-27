@@ -121,7 +121,9 @@
 
   const domTranslator =
     i18nCore && i18nLocales && typeof i18nCore.createDomTranslator === 'function'
-      ? i18nCore.createDomTranslator(resolveActiveLocaleBundle)
+      ? i18nCore.createDomTranslator(resolveActiveLocaleBundle, {
+          yieldOfficialI18n: runtime.cfg?.yieldOfficialI18n !== false,
+        })
       : null;
   if (domTranslator && typeof window !== 'undefined') {
     window.__agCsI18n = domTranslator;
@@ -918,11 +920,11 @@
     const prevYieldOfficialI18n = lastYieldOfficialI18n;
     const translatorOfficialLocale = domTranslator?.officialHostLocale || '';
     const packChanged = nextPackKey !== prevPackKey;
-    const yieldPrefChanged = yieldOfficialI18n !== prevYieldOfficialI18n;
-    const officialChanged =
+    const effectiveYieldChanged =
       effectiveOfficialYieldLocale !== prevOfficialHostLocale ||
-      yieldPrefChanged ||
       (Boolean(domTranslator) && effectiveOfficialYieldLocale !== translatorOfficialLocale);
+    const yieldPrefChanged = yieldOfficialI18n !== prevYieldOfficialI18n;
+    const officialChanged = effectiveYieldChanged || yieldPrefChanged;
     activeI18nPackOverride = nextPackOverride;
     const depth = runtime.cfg.translationDepth === 'keep-terms' ? 'keep-terms' : 'full';
     if (lang !== prevLang || packChanged || depth !== lastTranslationDepth || officialChanged) {
@@ -937,8 +939,11 @@
         } catch {}
       }
       if (domTranslator && typeof domTranslator.setLanguage === 'function') {
-        domTranslator.setLanguage(lang, document, packChanged || officialChanged, depth, yieldOfficialI18n);
+        domTranslator.setLanguage(lang, document, packChanged || effectiveYieldChanged, depth, yieldOfficialI18n);
       }
+      // Reconcile data-ag-cs-cjk after setLanguage (e.g. non-CJK official yield on a CJK Studio config).
+      if (isCjk) setHtmlAttr('data-ag-cs-cjk', '1');
+      else removeHtmlAttr('data-ag-cs-cjk');
       if (prevLang !== '') {
         refreshOpenUiForLanguage();
       }

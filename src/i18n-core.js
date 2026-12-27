@@ -865,8 +865,13 @@
       activeDepth = depth;
       yieldedOfficialLocale = officialLocale;
       const html = targetDoc?.documentElement;
-      if (html && html.getAttribute('data-ag-cs-i18n-yield') !== officialLocale) {
-        html.setAttribute('data-ag-cs-i18n-yield', officialLocale);
+      if (html) {
+        if (html.getAttribute('data-ag-cs-i18n-yield') !== officialLocale) {
+          html.setAttribute('data-ag-cs-i18n-yield', officialLocale);
+        }
+        if (!/^(?:zh|ja|ko|yue)(?:[-_]|$)/i.test(officialLocale)) {
+          html.removeAttribute('data-ag-cs-cjk');
+        }
       }
     }
 

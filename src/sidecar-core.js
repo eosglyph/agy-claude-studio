@@ -268,11 +268,11 @@
       const nextYieldOfficial = nextBase?.yieldOfficialI18n !== false;
       const nextEffectiveOfficialYield = nextYieldOfficial ? detectOfficialLocale() : '';
       const translatorOfficialLocale = domTranslator?.officialHostLocale || '';
-      const yieldPrefChanged = nextYieldOfficial !== yieldOfficialI18n;
-      const officialChanged =
+      const effectiveYieldChanged =
         nextEffectiveOfficialYield !== lastEffectiveOfficialYield ||
-        yieldPrefChanged ||
         (Boolean(domTranslator) && nextEffectiveOfficialYield !== translatorOfficialLocale);
+      const yieldPrefChanged = nextYieldOfficial !== yieldOfficialI18n;
+      const officialChanged = effectiveYieldChanged || yieldPrefChanged;
       const changed = forceInitial || nextLang !== currentLang || nextDepth !== depth || packChanged || officialChanged;
       currentLang = nextLang;
       depth = nextDepth;
@@ -283,7 +283,7 @@
         doc.documentElement.setAttribute('data-ag-cs-lang', currentLang);
       }
       if (changed && domTranslator && doc) {
-        domTranslator.setLanguage(currentLang, doc, packChanged || officialChanged, depth, yieldOfficialI18n);
+        domTranslator.setLanguage(currentLang, doc, packChanged || effectiveYieldChanged, depth, yieldOfficialI18n);
       }
     }
 
