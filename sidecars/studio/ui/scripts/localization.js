@@ -297,6 +297,12 @@
           pluginCardContextMenu: '插件卡片',
           fileTreeContextMenu: '文件树',
         },
+        nativeRingGuide: {
+          hint: '检测到原生「上下文和配额指示器」未开启，可在外观 → 高级设置中启用',
+          btn: '前往原生设置 ↗',
+          opened: '已跳转至原生设置',
+          unavailable: '未检测到可跳转的宿主窗口，请手动打开「设置 → 外观 → 高级设置」',
+        },
         subCluster: {
           configure: '配置',
           edit: '编辑',
@@ -633,6 +639,12 @@
           imageContextMenu: '對話圖片',
           pluginCardContextMenu: '外掛卡片',
           fileTreeContextMenu: '檔案樹',
+        },
+        nativeRingGuide: {
+          hint: '偵測到原生「上下文與配額指示器」未開啟，可在外觀 → 進階設定中啟用',
+          btn: '前往原生設定 ↗',
+          opened: '已跳轉至原生設定',
+          unavailable: '未偵測到可跳轉的宿主視窗，請手動開啟「設定 → 外觀 → 進階設定」',
         },
         subCluster: {
           configure: '設定',
@@ -971,6 +983,12 @@
           pluginCardContextMenu: '插件卡',
           fileTreeContextMenu: '檔案樹',
         },
+        nativeRingGuide: {
+          hint: '偵測到原生「上下文同配額指示器」未開，可以喺外觀 → 進階設定開啟',
+          btn: '前往原生設定 ↗',
+          opened: '已跳去原生設定',
+          unavailable: '未偵測到可以跳轉嘅宿主視窗，請手動打開「設定 → 外觀 → 進階設定」',
+        },
         subCluster: {
           configure: '設定',
           edit: '編輯',
@@ -1308,6 +1326,12 @@
           pluginCardContextMenu: 'Plugin Cards',
           fileTreeContextMenu: 'File Tree',
         },
+        nativeRingGuide: {
+          hint: 'Native Context & Quota Indicator is off; enable it in Appearance → Advanced',
+          btn: 'Open Native Settings ↗',
+          opened: 'Opened native settings',
+          unavailable: 'Could not reach host window; open Settings → Appearance → Advanced manually',
+        },
         subCluster: {
           configure: 'Configure',
           edit: 'Edit',
@@ -1644,6 +1668,12 @@
           imageContextMenu: '画像',
           pluginCardContextMenu: 'プラグイン',
           fileTreeContextMenu: 'ツリー',
+        },
+        nativeRingGuide: {
+          hint: '標準の「コンテキストとクォータのインジケーター」がオフです（外観 → 詳細設定）',
+          btn: '標準設定を開く ↗',
+          opened: '標準設定を開きました',
+          unavailable: 'ホストウィンドウに接続できません。「設定 → 外観 → 詳細設定」を手動で開いてください',
         },
         subCluster: {
           configure: '設定',

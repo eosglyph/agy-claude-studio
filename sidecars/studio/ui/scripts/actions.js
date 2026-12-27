@@ -149,6 +149,34 @@
       }
     }
 
+    async function triggerOpenNativeSetting(settingId, triggerBtn) {
+      const t = getT();
+      const guideT = t.nativeRingGuide || TEXTS['zh-CN']?.nativeRingGuide || {};
+      if (triggerBtn) triggerBtn.disabled = true;
+      try {
+        const convoId =
+          typeof activeConversationId === 'string' && activeConversationId.trim()
+            ? activeConversationId.trim()
+            : '';
+        const body = convoId ? { settingId, conversationId: convoId } : { settingId };
+        const res = await apiFetch('/api/open-native-setting', {
+          body: JSON.stringify(body),
+        });
+        const data = await res.json();
+        if (!res.ok || !data?.ok) {
+          showToast(guideT.unavailable || t.readFailed, 'err');
+          return false;
+        }
+        showToast(guideT.opened || 'Opened', 'ok');
+        return true;
+      } catch {
+        showToast(guideT.unavailable || t.readFailed, 'err');
+        return false;
+      } finally {
+        if (triggerBtn) triggerBtn.disabled = false;
+      }
+    }
+
     async function postAction(path, labelKey) {
       if (path === '/api/reinject' && typeof isRestartRequiredState === 'function' && isRestartRequiredState()) {
         showToast(getT().upgradeRestartLockedToast || getT().upgradeNeedsRestart, 'err');

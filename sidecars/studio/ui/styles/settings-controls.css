@@ -87,6 +87,62 @@
     }
     .setting-cluster .smart-rename-notice[hidden] { display: none; }
 
+    .setting-cluster .native-ring-guide {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 6px;
+      margin: 2px 0 4px;
+      padding: 7px 9px;
+      border-radius: 8px;
+      background: color-mix(in srgb, var(--fg) 3.5%, transparent);
+      border: 1px solid var(--border);
+    }
+    .setting-cluster .native-ring-guide-text {
+      font-size: 11px;
+      line-height: 1.45;
+      color: var(--muted-fg);
+      word-break: break-word;
+    }
+    .native-setting-jump-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      height: 24px;
+      padding: 0 10px;
+      border-radius: 999px;
+      border: 1px solid color-mix(in srgb, #1a73e8 36%, var(--border));
+      background: color-mix(in srgb, #1a73e8 8%, transparent);
+      color: #1a73e8;
+      font-size: 11px;
+      font-weight: 500;
+      line-height: 1;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: background-color 120ms ease, border-color 120ms ease, opacity 120ms ease;
+    }
+    html[data-theme="dark"] .native-setting-jump-btn,
+    html[data-palette="claude-dark"] .native-setting-jump-btn,
+    html[data-palette="obsidian-dark"] .native-setting-jump-btn {
+      border-color: color-mix(in srgb, #6c8eff 42%, var(--border));
+      background: color-mix(in srgb, #6c8eff 12%, transparent);
+      color: #8ab4ff;
+    }
+    .native-setting-jump-btn:hover:not(:disabled) {
+      background: color-mix(in srgb, #1a73e8 15%, transparent);
+      border-color: color-mix(in srgb, #1a73e8 54%, var(--border));
+    }
+    html[data-theme="dark"] .native-setting-jump-btn:hover:not(:disabled),
+    html[data-palette="claude-dark"] .native-setting-jump-btn:hover:not(:disabled),
+    html[data-palette="obsidian-dark"] .native-setting-jump-btn:hover:not(:disabled) {
+      background: color-mix(in srgb, #6c8eff 20%, transparent);
+      border-color: color-mix(in srgb, #6c8eff 60%, var(--border));
+    }
+    .native-setting-jump-btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
     .setting-cluster .ai-tr-warn-banner {
       margin: 2px 0 6px;
     }

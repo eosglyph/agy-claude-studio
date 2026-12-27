@@ -17,6 +17,7 @@ import {
   resetI18nPackApi,
 } from './server/sync-apis.mjs';
 import {
+  openNativeSettingInHost,
   openUsageMonitorPaneInHost,
   showScriptOutputInHostChat,
   openSideQuestionInHost,
@@ -116,7 +117,10 @@ function registerStudioApis(app, ResponseClass = globalThis.Response, options = 
 
   // The host SDK passes only data to callbacks and skips its UI-token check on GET.
   const api = (route, handler) => app.api(route, handler, 'POST');
-  api('/api/status', async () => getStudioStatus({ upgradeState: upgradeState.getState() }));
+  api('/api/status', async () => getStudioStatus({
+    upgradeState: upgradeState.getState(),
+    detectNativeContextRingEnabledFn: options.detectNativeContextRingEnabledFn,
+  }));
   api('/api/config', guardWrite(async (data) => applyConfigUpdate(data, {
     canCommit,
     getGuardError: () => upgradeState.getGuardError(),
@@ -148,6 +152,7 @@ function registerStudioApis(app, ResponseClass = globalThis.Response, options = 
     return { ok: true, removed };
   });
   api('/api/open-usage-monitor', async () => openUsageMonitorPaneInHost());
+  api('/api/open-native-setting', async (data) => openNativeSettingInHost(data));
   api('/api/check-update', async (data) => {
     if (upgradeState.isUpdating()) {
       return upgradeState.getGuardError();

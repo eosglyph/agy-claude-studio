@@ -1494,7 +1494,7 @@ test('Studio settings context menu renders 1 master switch + collapsible 2x2 pil
         },
       },
     },
-    aiTrState: { loaded: true, dirty: true },
+    aiTrState: { loaded: true, dirty: false },
     loadNotifyConfig() {},
     loadAiTranslateConfig() {},
     syncHostThemeAttr() {},
@@ -1696,4 +1696,221 @@ test('Studio settings context menu renders 1 master switch + collapsible 2x2 pil
   await staleStatusPromise;
   assert.equal(masterCb().checked, false, 'stale refreshStatus snapshot cannot overwrite newer save');
   assert.equal(subRow(), null);
+});
+
+test('native context ring detection, whitelisted openNativeSettingInHost, and Studio inlineStats guide UI', async () => {
+  const {
+    detectNativeContextRingEnabledViaCdp,
+    openNativeSettingInHost,
+    resetNativeRingProbeCache,
+  } = await import('../sidecars/studio/server/cdp-bridge.mjs');
+  const { getStudioStatus } = await import('../sidecars/studio/server/studio-status.mjs');
+
+  resetNativeRingProbeCache();
+  // 1. Rejects non-whitelisted settingId
+  const rejected = await openNativeSettingInHost({ settingId: 'arbitrarySecretSetting' });
+  assert.equal(rejected.ok, false);
+  assert.equal(rejected.status, 'invalid_setting_id');
+
+  // 2. Prioritizes workbench file:// page, returns boolean, caches within TTL, and opens whitelisted setting
+  const evalLog = [];
+  const fakeCdp = {
+    readActivePorts: () => [9222],
+    listPages: async () => [
+      { id: 'aux', url: 'http://127.0.0.1:9999/aux', webSocketDebuggerUrl: 'ws://aux' },
+      { id: 'main', url: 'file:///workbench.html', webSocketDebuggerUrl: 'ws://main' },
+    ],
+    isAntigravityPageTarget: () => true,
+    CdpSession: {
+      connect: async (wsUrl) => ({
+        evaluate: async (expr) => {
+          evalLog.push({ wsUrl, isOpen: expr.includes('openSetting') });
+          if (expr.includes('openSetting')) {
+            return wsUrl === 'ws://main' ? { ok: true, method: 'stepHandler', settingId: 'contextUsageIndicatorEnabled' } : { ok: false, status: 'not_focused' };
+          }
+          return wsUrl === 'ws://main' ? false : null;
+        },
+        close: () => {},
+      }),
+    },
+  };
+  let fakeNow = 1000;
+  const first = await detectNativeContextRingEnabledViaCdp({ cdpClient: fakeCdp, ports: [9222], now: () => fakeNow });
+  assert.equal(first, false);
+  assert.equal(evalLog.length, 1);
+  assert.equal(evalLog[0].wsUrl, 'ws://main');
+
+  // Cached hit
+  fakeNow += 500;
+  const cached = await detectNativeContextRingEnabledViaCdp({ cdpClient: fakeCdp, ports: [9222], now: () => fakeNow });
+  assert.equal(cached, false);
+  assert.equal(evalLog.length, 1);
+
+  // Whitelisted openNativeSettingInHost succeeds and invalidates cache
+  const opened = await openNativeSettingInHost({ settingId: 'contextUsageIndicatorEnabled' }, { cdpClient: fakeCdp });
+  assert.equal(opened.ok, true);
+  assert.equal(opened.settingId, 'contextUsageIndicatorEnabled');
+  const afterOpen = await detectNativeContextRingEnabledViaCdp({ cdpClient: fakeCdp, ports: [9222], now: () => fakeNow });
+  assert.equal(afterOpen, false);
+  assert.ok(evalLog.length >= 3, 'cache invalidated after openNativeSettingInHost');
+
+  // 3. getStudioStatus exposes nativeContextRingEnabled
+  const stOff = await getStudioStatus({ detectNativeContextRingEnabledFn: async () => false });
+  assert.equal(stOff.nativeContextRingEnabled, false);
+  const stOn = await getStudioStatus({ detectNativeContextRingEnabledFn: async () => true });
+  assert.equal(stOn.nativeContextRingEnabled, true);
+
+  // 4. Studio UI renders guide ONLY when nativeContextRingEnabled === false, in all 5 locales, and triggers POST /api/open-native-setting
+  const makeEl = (tag) => {
+    const attrs = new Map();
+    const listeners = new Map();
+    let _html = '';
+    const el = {
+      nodeType: 1,
+      tagName: String(tag || 'div').toUpperCase(),
+      id: '',
+      className: '',
+      attrs,
+      children: [],
+      parentElement: null,
+      textContent: '',
+      get innerHTML() { return _html; },
+      set innerHTML(v) { _html = String(v ?? ''); if (_html === '') el.children.length = 0; },
+      disabled: false,
+      hidden: false,
+      checked: false,
+      title: '',
+      style: { setProperty() {}, removeProperty() {} },
+      classList: {
+        add(...cs) {
+          const cur = new Set(String(el.className || '').split(/\s+/).filter(Boolean));
+          for (const c of cs) if (c) cur.add(c);
+          el.className = [...cur].join(' ');
+        },
+        remove(...cs) {
+          const cur = new Set(String(el.className || '').split(/\s+/).filter(Boolean));
+          for (const c of cs) cur.delete(c);
+          el.className = [...cur].join(' ');
+        },
+        contains(c) {
+          return String(el.className || '').split(/\s+/).includes(c);
+        },
+      },
+      setAttribute(k, v) {
+        attrs.set(k, String(v));
+        if (k === 'id') el.id = String(v);
+      },
+      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+      hasAttribute(k) { return attrs.has(k); },
+      removeAttribute(k) { attrs.delete(k); },
+      toggleAttribute(k, f) { if (f) attrs.set(k, ''); else attrs.delete(k); },
+      appendChild(c) {
+        if (c && typeof c === 'object') { c.parentElement = el; el.children.push(c); }
+        return c;
+      },
+      append(...items) { for (const it of items) el.appendChild(it); },
+      get childElementCount() { return el.children.length; },
+      addEventListener(ev, fn) {
+        if (!listeners.has(ev)) listeners.set(ev, []);
+        listeners.get(ev).push(fn);
+      },
+      fire(ev) {
+        for (const fn of (listeners.get(ev) || [])) fn({ stopPropagation() {}, preventDefault() {}, target: el });
+      },
+      querySelector(sel) {
+        const q = [...el.children];
+        while (q.length) {
+          const n = q.shift();
+          if (matchesSelector(n, sel)) return n;
+          if (n.children) q.push(...n.children);
+        }
+        return null;
+      },
+    };
+    return el;
+  };
+  const sections = makeEl('div');
+  sections.id = 'sections';
+  const docEl = makeEl('html');
+  const doc = {
+    documentElement: docEl,
+    activeElement: null,
+    createElement: makeEl,
+    getElementById: (id) => (id === 'sections' ? sections : null),
+  };
+  const apiCalls = [];
+  const toasts = [];
+  const actionsSrc = readSettingsScript('actions.js');
+  const postActionIdx = actionsSrc.indexOf('    async function postAction(');
+  const ctx = vm.createContext({
+    Set, Array, Object, Map, JSON, Math, Number, String, Boolean, Promise, URL, RegExp, Date,
+    setTimeout, clearTimeout, console,
+    document: doc,
+    window: {
+      localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+      addEventListener() {},
+      sidecar: {
+        async fetch(url, opts) {
+          apiCalls.push({ url, body: opts?.body ? JSON.parse(opts.body) : null });
+          return { ok: true, json: async () => ({ ok: true, method: 'stepHandler', settingId: 'contextUsageIndicatorEnabled' }) };
+        },
+      },
+    },
+    aiTrState: { loaded: true, dirty: false },
+    loadNotifyConfig() {},
+    loadAiTranslateConfig() {},
+    syncHostThemeAttr() {},
+    requestHostThemeFromParent() {},
+    renderStaticChrome() {},
+    renderNotifySection() {},
+    renderSettingsRail() {},
+    loadActiveTab: () => 'settings',
+    loadCollapsedGroups: () => new Set(),
+    toggleGroupCollapse() {},
+    setSettingsAccordionOpen() {},
+    buildDepthControl: () => makeEl('div'),
+    buildAiTranslateCard: () => makeEl('div'),
+    hasClearableAiTrKey: () => false,
+    buildAiTranslateClearKeyRow: () => makeEl('div'),
+    __toasts: toasts,
+  });
+  const ui = vm.runInContext(
+    [
+      ...['localization.js', 'settings-state.js', 'theme.js', 'smart-rename.js', 'settings-options.js', 'settings-form.js'].map(readSettingsScript),
+      actionsSrc.slice(0, postActionIdx),
+      'function getT() { return TEXTS[currentConfig?.language] || TEXTS["zh-CN"]; }',
+      'function showToast(msg, kind) { __toasts.push({ msg, kind }); }',
+      '({ TEXTS, renderForm, setStatus: (st) => { lastStatus = st; }, setCfg: (c) => { currentConfig = c; } });',
+    ].join('\n'),
+    ctx,
+  );
+  for (const lang of ['zh-CN', 'zh-TW', 'yue', 'en', 'ja']) {
+    const g = ui.TEXTS[lang]?.nativeRingGuide;
+    assert.ok(g && g.hint && g.btn && g.opened && g.unavailable, `${lang} must define nativeRingGuide`);
+  }
+  const baseCfg = { ...cdp.DEFAULT_CONFIG, language: 'zh-CN', usageStatsEnabled: true, inlineStats: true };
+  ui.setCfg({ ...baseCfg });
+
+  // Hidden when nativeContextRingEnabled is null or true
+  ui.setStatus({ nativeContextRingEnabled: null });
+  ui.renderForm(baseCfg, { force: true });
+  assert.equal(sections.querySelector('[data-role="native-ring-guide"]'), null);
+
+  ui.setStatus({ nativeContextRingEnabled: true });
+  ui.renderForm(baseCfg);
+  assert.equal(sections.querySelector('[data-role="native-ring-guide"]'), null);
+
+  // Visible when nativeContextRingEnabled === false (via buildFormRenderKey even without force=true!)
+  ui.setStatus({ nativeContextRingEnabled: false });
+  ui.renderForm(baseCfg);
+  const guide = sections.querySelector('[data-role="native-ring-guide"]');
+  assert.ok(guide, 'native-ring-guide must appear when nativeContextRingEnabled === false');
+  const jumpBtn = guide.querySelector('[data-open-native-setting="contextUsageIndicatorEnabled"]');
+  assert.ok(jumpBtn, 'jump button must target contextUsageIndicatorEnabled');
+  jumpBtn.fire('click');
+  await new Promise((r) => setTimeout(r, 15));
+  assert.deepEqual(apiCalls[0], {
+    url: '/api/open-native-setting',
+    body: { settingId: 'contextUsageIndicatorEnabled' },
+  });
 });

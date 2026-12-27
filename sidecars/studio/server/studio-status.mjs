@@ -12,6 +12,7 @@ import {
   injectOnce,
 } from './shared.mjs';
 import { remoteLocaleManifestCache } from './sync-apis.mjs';
+import { detectNativeContextRingEnabledViaCdp } from './cdp-bridge.mjs';
 import { LATEST_RELEASE_WEB_URL, inspectGitRepoStateAsyncCached, clearUpdateCheckCache } from './updater.mjs';
 
 const LAUNCHER_CACHE_TTL_MS = 30000;
@@ -112,7 +113,7 @@ function getLightweightUpgradeStatus(upgradeState) {
   };
 }
 
-async function getStudioStatus({ upgradeState = null } = {}) {
+async function getStudioStatus({ upgradeState = null, detectNativeContextRingEnabledFn = null } = {}) {
   if (upgradeState && (upgradeState.phase === 'restart_required' || upgradeState.phase === 'updating')) {
     return getLightweightUpgradeStatus(upgradeState);
   }
@@ -157,11 +158,22 @@ async function getStudioStatus({ upgradeState = null } = {}) {
     ? 'archive'
     : 'manual';
 
+  let nativeContextRingEnabled = null;
+  if (activePort || typeof detectNativeContextRingEnabledFn === 'function') {
+    try {
+      const probeRes = typeof detectNativeContextRingEnabledFn === 'function'
+        ? await detectNativeContextRingEnabledFn({ ports: activePort ? [activePort] : ports })
+        : await detectNativeContextRingEnabledViaCdp({ ports: [activePort] });
+      if (typeof probeRes === 'boolean') nativeContextRingEnabled = probeRes;
+    } catch {}
+  }
+
   return {
     ok: true,
     version: cdp.PLUGIN_VERSION,
     installedVersion: upgradeState?.installedVersion || cdp.PLUGIN_VERSION,
     ...(upgradeState ? { upgradeState } : {}),
+    nativeContextRingEnabled,
     config,
     defaults: cdp.DEFAULT_CONFIG,
     watcher: {
