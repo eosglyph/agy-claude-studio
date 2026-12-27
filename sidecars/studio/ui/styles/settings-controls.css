@@ -512,6 +512,229 @@
       cursor: default;
     }
 
+    /* Conversation Custom Font Family Inputs (220px-safe flat layout) */
+    .font-family-row {
+      gap: 6px;
+    }
+    .font-input-row {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      width: 100%;
+      min-width: 0;
+    }
+    .font-input-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+    input.font-family-input {
+      width: 100%;
+      min-width: 0;
+      height: 28px;
+      padding: 4px 24px 4px 8px;
+      border-radius: 7px;
+      border: 1px solid var(--border-col);
+      background: var(--input-bg);
+      color: var(--fg);
+      font-family: inherit;
+      font-size: 11.5px;
+      line-height: 1.3;
+      outline: none;
+      transition: border-color 140ms ease, box-shadow 140ms ease;
+    }
+    .font-input-wrap.has-clear input.font-family-input {
+      padding-right: 42px;
+    }
+    input.font-family-input::placeholder {
+      color: var(--muted-fg);
+      opacity: 0.65;
+    }
+    input.font-family-input:focus {
+      border-color: var(--brand-accent);
+      box-shadow: 0 0 0 2px var(--brand-accent-soft);
+    }
+    button.font-clear-btn,
+    button.font-picker-btn {
+      position: absolute;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 18px;
+      height: 20px;
+      min-height: 20px;
+      padding: 0;
+      border: none;
+      border-radius: 5px;
+      background: transparent;
+      color: var(--muted-fg);
+      cursor: pointer;
+      transition: background-color 120ms ease, color 120ms ease, transform 140ms ease;
+    }
+    button.font-picker-btn {
+      right: 3px;
+    }
+    button.font-picker-btn.is-open svg {
+      transform: rotate(180deg);
+    }
+    button.font-clear-btn {
+      right: 22px;
+    }
+    button.font-clear-btn[hidden] {
+      display: none;
+    }
+    button.font-clear-btn:hover,
+    button.font-picker-btn:hover {
+      background: var(--control-hover);
+      color: var(--fg);
+    }
+    button.font-clear-btn:focus-visible,
+    button.font-picker-btn:focus-visible {
+      outline: 2px solid var(--brand-accent);
+      outline-offset: -1px;
+    }
+    button.font-apply-btn {
+      width: auto;
+      height: 28px;
+      min-height: 28px;
+      flex-shrink: 0;
+      white-space: nowrap;
+      padding: 0 9px;
+      border-radius: 7px;
+      border: 1px solid var(--border-col);
+      background: var(--control-bg);
+      color: var(--fg);
+      font-size: 11px;
+      font-weight: 550;
+      cursor: pointer;
+      transition: background-color 120ms ease, border-color 120ms ease, opacity 120ms ease;
+    }
+    button.font-apply-btn:hover:not(:disabled) {
+      background: var(--control-hover);
+      border-color: var(--brand-accent);
+    }
+    button.font-apply-btn:disabled {
+      opacity: 0.42;
+      cursor: default;
+    }
+    button.font-apply-btn:focus-visible {
+      outline: 2px solid var(--brand-accent);
+      outline-offset: -1px;
+    }
+    .font-match-hint {
+      width: 100%;
+      min-width: 0;
+      font-size: 10.5px;
+      line-height: 1.35;
+      color: var(--muted-fg);
+      padding: 0 1px;
+      word-break: break-word;
+    }
+    .font-match-hint[hidden] {
+      display: none;
+    }
+    .font-match-hint.is-exact {
+      color: var(--ok, #3fb950);
+    }
+    button.font-suggest-btn {
+      display: inline;
+      width: auto;
+      min-height: 0;
+      padding: 0;
+      border: none;
+      background: transparent;
+      color: var(--brand-accent);
+      font-size: 10.5px;
+      font-weight: 500;
+      line-height: 1.35;
+      text-align: left;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+      cursor: pointer;
+      word-break: break-word;
+    }
+    button.font-suggest-btn:hover {
+      opacity: 0.85;
+    }
+    button.font-suggest-btn:focus-visible {
+      outline: 2px solid var(--brand-accent);
+      outline-offset: 1px;
+      border-radius: 3px;
+    }
+    .font-dropdown {
+      width: 100%;
+      min-width: 0;
+      max-height: 184px;
+      overflow-y: auto;
+      overflow-x: hidden;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      padding: 3px;
+      border-radius: 8px;
+      border: 1px solid var(--border-col);
+      background: var(--surface-popover-bg, var(--select-bg));
+      scrollbar-width: thin;
+      scrollbar-color: var(--border-col) transparent;
+    }
+    .font-dropdown[hidden] {
+      display: none;
+    }
+    button.font-option-btn {
+      width: 100%;
+      min-width: 0;
+      min-height: 26px;
+      padding: 4px 7px;
+      border: none;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--fg);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      text-align: left;
+      font-size: 11.5px;
+      line-height: 1.35;
+      cursor: pointer;
+      transition: background-color 110ms ease, color 110ms ease;
+    }
+    button.font-option-btn.is-default-opt {
+      color: var(--muted-fg);
+      font-size: 11px;
+      border-bottom: 1px solid color-mix(in srgb, var(--divider-col) 65%, transparent);
+      border-radius: 6px 6px 2px 2px;
+      margin-bottom: 2px;
+      padding-bottom: 5px;
+    }
+    button.font-option-btn:hover,
+    button.font-option-btn.is-active {
+      background: var(--control-bg);
+      color: var(--fg);
+    }
+    button.font-option-btn.is-selected {
+      background: var(--brand-accent-soft);
+      color: var(--brand-accent);
+      font-weight: 550;
+    }
+    .font-option-name {
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .font-dropdown-note {
+      padding: 7px 6px;
+      font-size: 11px;
+      line-height: 1.4;
+      color: var(--muted-fg);
+      text-align: center;
+      word-break: break-word;
+    }
+
     /* Sleek Select (Borderless soft surface matching Claude Desktop) */
     :root { --studio-select-min: 112px; }
     select {

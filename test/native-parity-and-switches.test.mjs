@@ -606,7 +606,7 @@ test('Sidecar settings UI has 5-locale entries, updated groups, flat sub-rows, a
     'thoughtAutoTranslate',
     'thoughtAutoExpand',
   ]);
-  assert.deepEqual(byId.labs, ['sidebarExtensionsSection']);
+  assert.deepEqual(byId.labs, ['sidebarExtensionsSection', 'chatFontFamily', 'codeFontFamily']);
   assert.equal(api.SUB_ROW_KEYS.size, 0, 'all dependent rows use flat full-width Claude style');
   assert.equal(api.isRowDimmed('compactPreset', { compactEnhance: false }), true);
   assert.equal(api.isRowDimmed('compactPreset', { compactEnhance: true }), false);
@@ -723,11 +723,11 @@ test('Sidecar settings UI has 5-locale entries, updated groups, flat sub-rows, a
     'all 4 enabled context menus count as 1 composite item',
   );
   assert.equal(api.getGroupBadgeInfo('thought', ALL_OFF_CONFIG, t, false).text, '0/2 on');
-  assert.equal(api.getGroupBadgeInfo('labs', ALL_OFF_CONFIG, t, false).text, '1');
+  assert.equal(api.getGroupBadgeInfo('labs', ALL_OFF_CONFIG, t, false).text, '3');
   for (const lang of ['zh-CN', 'zh-TW', 'yue', 'en', 'ja']) {
     const loc = api.TEXTS[lang];
     assert.ok(loc.grpThought, `${lang} must define grpThought`);
-    for (const sk of ['subSurfaceSkin', 'subModelWidgets', 'subReadingClarity', 'subWorkflowTools']) {
+    for (const sk of ['subSurfaceSkin', 'subModelWidgets', 'subChatTypography', 'subReadingClarity', 'subWorkflowTools']) {
       assert.ok(loc[sk], `${lang} must define ${sk}`);
     }
   }
@@ -856,7 +856,7 @@ test('style.css has zero unguarded host visual rules active when all switches ar
     if (/data-ag-cs-palette\$=["']?-dark/.test(sel)) return true;
     if (/:not\(\[data-ag-cs-palette=["']?host["']?\]\)/.test(sel)) return true;
     // Active only when a specific feature switch is ON
-    if (/data-ag-cs-(glass|composer|sidebar|sidebar-compact|effort-accent|smooth-caret|periodic|gemini-loader|working-dots|home-ripple|rim|wf-summary|fork|fx-glass|fx-glow|fx-media|fx-scrollbar|fx-terminal|fx-voice)=["']?on/.test(sel)) return true;
+    if (/data-ag-cs-(glass|composer|sidebar|sidebar-compact|effort-accent|smooth-caret|periodic|gemini-loader|working-dots|home-ripple|rim|wf-summary|fork|chat-font|code-font|fx-glass|fx-glow|fx-media|fx-scrollbar|fx-terminal|fx-voice)=["']?on/.test(sel)) return true;
     if (/data-ag-cs-compact-chat=["']?1/.test(sel)) return true;
     if (/data-ag-cs-step-timeline=["']?(guide|card)/.test(sel)) return true;
     if (/data-ag-cs-native-ctx-ring=["']?hide/.test(sel)) return true;
@@ -1161,9 +1161,17 @@ test('dormancy classification accounts for every default and config validator', 
     'thoughtAutoTranslate', 'thoughtAutoExpand'];
   assert.equal(cdp.sanitizeConfig({ sidebarExtensionsSection: true }).sidebarExtensionsSection, true, 'unlocked Labs Chat toggle preserves true');
   for (const key of new Set([...Object.keys(cdp.DEFAULT_CONFIG), ...Object.keys(cdp.CONFIG_VALIDATORS)])) {
-    const val = key === 'nativeContextRing' ? 'hide' : typeof cdp.DEFAULT_CONFIG[key] === 'boolean' ? true : cdp.DEFAULT_CONFIG[key];
+    const val =
+      key === 'nativeContextRing'
+        ? 'hide'
+        : key === 'chatFontFamily' || key === 'codeFontFamily'
+        ? 'Maple Mono NF CN'
+        : typeof cdp.DEFAULT_CONFIG[key] === 'boolean'
+        ? true
+        : cdp.DEFAULT_CONFIG[key];
     assert.equal(disabled({ ...ALL_OFF_CONFIG, [key]: val }), passive.includes(key), key);
   }
+  assert.equal(disabled({ ...ALL_OFF_CONFIG, chatFontFamily: '', codeFontFamily: '' }), true, 'empty custom font fields stay dormant');
   assert.equal(disabled({ ...ALL_OFF_CONFIG, translationDepth: 'keep-terms' }), true, 'term overlay has no independent lifecycle');
   const { sidebarPolish, sidebarEmptyCollapse, sidebarExtensionsSection, windowUnreadBadge, compactChatLayout, ...previousConfig } = ALL_OFF_CONFIG;
   delete previousConfig.smartRenameMenu;

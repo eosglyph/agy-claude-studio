@@ -254,9 +254,38 @@
     // Child settings (ripple, placeholder, page translation, translation depth, effort accent, HUD children under
     // usageStatsEnabled, compact preset/text and pinned IDs) have no independent renderer lifecycle when their parent
     // toggle is off. Schema/launcher/channel/polling settings alone likewise need no renderer hooks.
+    const hasValidFont = (raw) => {
+      if (typeof raw !== 'string') return false;
+      if (/[\x00-\x1f\x7f]/.test(raw)) return false;
+      const trimmed = raw.trim();
+      if (!trimmed || trimmed.length > 120) return false;
+      const parts = trimmed.split(',');
+      if (parts.length > 5) return false;
+      for (let i = 0; i < parts.length; i += 1) {
+        let seg = parts[i].trim();
+        if (
+          seg.length >= 2 &&
+          ((seg[0] === '"' && seg[seg.length - 1] === '"') ||
+            (seg[0] === "'" && seg[seg.length - 1] === "'"))
+        ) {
+          seg = seg.slice(1, -1).trim();
+        }
+        seg = seg.replace(/ {2,}/g, ' ');
+        if (
+          !seg ||
+          !/^[\p{L}\p{M}0-9 ._+-]+$/u.test(seg) ||
+          !/[\p{L}0-9]/u.test(seg) ||
+          /^(?:inherit|initial|unset|revert|revert-layer|default|none|normal)$/i.test(seg)
+        ) {
+          return false;
+        }
+      }
+      return true;
+    };
     return cfg.language === 'en' && cfg.palette === 'host' && cfg.homeLayout === 'off' &&
       cfg.stepTimelineStyle === 'off' && cfg.mascot === 'off' && cfg.logoInk === 'host' &&
       cfg.pinRightPane === 'off' && cfg.effortSliderStyle === 'off' &&
+      !hasValidFont(cfg.chatFontFamily) && !hasValidFont(cfg.codeFontFamily) &&
       cfg.compactChatLayout !== true && cfg.windowUnreadBadge !== true &&
       cfg.sidebarPolish !== true && cfg.sidebarEmptyCollapse !== true &&
       cfg.sidebarExtensionsSection !== true && cfg.smartRenameMenu !== true &&
@@ -275,7 +304,7 @@
     try { globalThis[Symbol.for('ag-cs.dock-width-cleanup')]?.(); } catch {}
     const attrs = `
       data-ag-cs-bot-key data-ag-cs-cache-key data-ag-cs-caret-host data-ag-cs-caret-typing
-      data-ag-cs-caret-visible data-ag-cs-cjk data-ag-cs-composer data-ag-cs-convo-crab data-ag-cs-crab-anchor
+      data-ag-cs-caret-visible data-ag-cs-chat-font data-ag-cs-cjk data-ag-cs-code-font data-ag-cs-composer data-ag-cs-convo-crab data-ag-cs-crab-anchor
       data-ag-cs-crab-lifted data-ag-cs-crab-tucked data-ag-cs-chat-mode data-ag-cs-dock-aux-max data-ag-cs-dock-chat-mode data-ag-cs-dock-dragging
       data-ag-cs-dock-hidden data-ag-cs-dock-hidden-tab data-ag-cs-dock-inset data-ag-cs-dock-open data-ag-cs-dock-solo
       data-ag-cs-cache-ttl data-ag-cs-footer-layout data-ag-cs-ring-order
@@ -336,7 +365,8 @@
         '--ag-cs-snow-top', '--ag-cs-snow-bottom', '--ag-cs-frost-top', '--ag-cs-frost-bottom',
         '--ag-cs-dock-w', '--ag-cs-dock-solo-pr', '--ag-cs-dock-inset-top', '--ag-cs-split-w',
         '--ag-cs-dock-slot-left', '--ag-cs-dock-slot-top', '--ag-cs-dock-slot-width', '--ag-cs-dock-slot-height',
-        '--ag-cs-sidebar-glass-alpha', '--ag-cs-sidebar-glass-filter']) {
+        '--ag-cs-sidebar-glass-alpha', '--ag-cs-sidebar-glass-filter',
+        '--ag-cs-chat-font', '--ag-cs-code-font']) {
         el.style?.removeProperty?.(prop);
       }
     };

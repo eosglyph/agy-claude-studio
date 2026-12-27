@@ -33,7 +33,7 @@
         return;
       }
       if (data?.config) currentConfig = data.config;
-      if (typeof afterApply === 'function') afterApply();
+      if (typeof afterApply === 'function') afterApply(data);
       syncHostThemeAttr();
       if (currentConfig?.palette === 'host' || currentConfig?.paletteFollowSystem === true) {
         requestHostThemeFromParent();
@@ -95,10 +95,13 @@
         { [key]: value },
         key,
         { key, value },
-        () => {
+        (data) => {
           if (key === 'sidebarGlassOpacity') {
             sidebarGlassDragging = false;
             sidebarGlassDraftOpacity = null;
+          }
+          if ((key === 'chatFontFamily' || key === 'codeFontFamily') && data?.ok && typeof fontDrafts === 'object' && fontDrafts) {
+            delete fontDrafts[key];
           }
         },
         () => {

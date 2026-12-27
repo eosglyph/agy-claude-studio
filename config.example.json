@@ -6,6 +6,8 @@
   "paletteFollowSystem": false,
   "glassEffect": true,
   "sidebarGlassOpacity": 0,
+  "chatFontFamily": "",
+  "codeFontFamily": "",
   "homeLayout": "studio",
   "homeRipple": true,
   "composerRestyle": true,

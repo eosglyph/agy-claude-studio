@@ -175,7 +175,10 @@
         id: 'labs',
         iconKey: 'labs',
         titleKey: 'grpLabs',
-        keys: ['sidebarExtensionsSection'],
+        keys: ['sidebarExtensionsSection', 'chatFontFamily', 'codeFontFamily'],
+        subgroups: [
+          { beforeKey: 'chatFontFamily', titleKey: 'subChatTypography' },
+        ],
       },
       {
         id: 'fineTune',
