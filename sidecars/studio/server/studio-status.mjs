@@ -13,7 +13,12 @@ import {
 } from './shared.mjs';
 import { remoteLocaleManifestCache } from './sync-apis.mjs';
 import { LATEST_RELEASE_WEB_URL, inspectGitRepoStateAsyncCached, clearUpdateCheckCache } from './updater.mjs';
-import { detectOfficialHostLocaleViaCdp, normalizeDetectedOfficialLocale, clearOfficialHostLocaleCache } from './cdp-bridge.mjs';
+import {
+  detectOfficialHostLocaleViaCdp,
+  normalizeDetectedOfficialLocale,
+  clearOfficialHostLocaleCache,
+  detectNativeContextRingEnabledViaCdp,
+} from './cdp-bridge.mjs';
 
 const LAUNCHER_CACHE_TTL_MS = 30000;
 let launcherDiagCache = { at: 0, value: null };
@@ -136,6 +141,7 @@ async function getStudioStatus({
   configPath = cdp.CONFIG_FILE,
   canCommit = null,
   detectOfficialHostLocaleFn = null,
+  detectNativeContextRingEnabledFn = null,
   injectOnceFn = null,
   checkGenerationDriftFn = null,
 } = {}) {
@@ -247,6 +253,16 @@ async function getStudioStatus({
     ? 'archive'
     : 'manual';
 
+  let nativeContextRingEnabled = null;
+  if (activePort || typeof detectNativeContextRingEnabledFn === 'function') {
+    try {
+      const probeRes = typeof detectNativeContextRingEnabledFn === 'function'
+        ? await detectNativeContextRingEnabledFn({ ports: activePort ? [activePort] : ports })
+        : await detectNativeContextRingEnabledViaCdp({ ports: [activePort] });
+      if (typeof probeRes === 'boolean') nativeContextRingEnabled = probeRes;
+    } catch {}
+  }
+
   return {
     ok: true,
     version: cdp.PLUGIN_VERSION,
@@ -254,6 +270,7 @@ async function getStudioStatus({
     ...(upgradeState ? { upgradeState } : {}),
     officialHostLocale,
     officialI18nAutoDisabled,
+    nativeContextRingEnabled,
     config,
     defaults: cdp.DEFAULT_CONFIG,
     watcher: {

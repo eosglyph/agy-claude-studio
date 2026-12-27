@@ -17,6 +17,7 @@ import {
   resetI18nPackApi,
 } from './server/sync-apis.mjs';
 import {
+  openNativeSettingInHost,
   openUsageMonitorPaneInHost,
   showScriptOutputInHostChat,
   openSideQuestionInHost,
@@ -122,6 +123,7 @@ function registerStudioApis(app, ResponseClass = globalThis.Response, options = 
     canCommit,
     configPath,
     detectOfficialHostLocaleFn: options.detectOfficialHostLocaleFn,
+    detectNativeContextRingEnabledFn: options.detectNativeContextRingEnabledFn,
     injectOnceFn: options.reinjectOnceFn || null,
     checkGenerationDriftFn: options.checkGenerationDriftFn || null,
   }));
@@ -157,6 +159,7 @@ function registerStudioApis(app, ResponseClass = globalThis.Response, options = 
     return { ok: true, removed };
   });
   api('/api/open-usage-monitor', async () => openUsageMonitorPaneInHost());
+  api('/api/open-native-setting', async (data) => openNativeSettingInHost(data));
   api('/api/check-update', async (data) => {
     if (upgradeState.isUpdating()) {
       return upgradeState.getGuardError();

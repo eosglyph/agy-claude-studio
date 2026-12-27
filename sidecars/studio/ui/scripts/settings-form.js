@@ -1,10 +1,13 @@
     function buildFormRenderKey(cfg) {
       const packs = Array.isArray(lastStatus?.i18nPack?.packs) ? lastStatus.i18nPack.packs : null;
+      const nativeContextRingEnabled =
+        typeof lastStatus?.nativeContextRingEnabled === 'boolean' ? lastStatus.nativeContextRingEnabled : null;
       return JSON.stringify({
         cfg: cfg || {},
         packs,
         officialHostLocale: lastStatus?.officialHostLocale || '',
         officialI18nAutoDisabled: Boolean(lastStatus?.officialI18nAutoDisabled),
+        nativeContextRingEnabled,
       });
     }
 
@@ -1950,6 +1953,30 @@
                   subT.collapse || '收起'
                 )
               );
+              if (statsOn && lastStatus?.nativeContextRingEnabled === false) {
+                const guideT = t.nativeRingGuide || TEXTS['zh-CN']?.nativeRingGuide || {};
+                const guide = document.createElement('div');
+                guide.className = 'native-ring-guide';
+                guide.setAttribute('data-role', 'native-ring-guide');
+                guide.setAttribute('role', 'note');
+                const guideTxt = document.createElement('div');
+                guideTxt.className = 'native-ring-guide-text';
+                guideTxt.textContent = guideT.hint || '';
+                const guideBtn = document.createElement('button');
+                guideBtn.type = 'button';
+                guideBtn.className = 'native-setting-jump-btn';
+                guideBtn.setAttribute('data-open-native-setting', 'contextUsageIndicatorEnabled');
+                guideBtn.textContent = guideT.btn || '前往原生设置 ↗';
+                guideBtn.addEventListener('click', (ev) => {
+                  ev.stopPropagation();
+                  if (guideBtn.disabled) return;
+                  if (typeof triggerOpenNativeSetting === 'function') {
+                    void triggerOpenNativeSetting('contextUsageIndicatorEnabled', guideBtn);
+                  }
+                });
+                guide.append(guideTxt, guideBtn);
+                cluster.appendChild(guide);
+              }
               if (isOpen) {
                 const drawer = document.createElement('div');
                 drawer.className = 'cluster-drawer';
