@@ -2989,6 +2989,127 @@ test('Sidecar startup official i18n detection auto-disables hostUiTranslation on
     assert.equal(stAfterReset.officialHostLocale, 'ja');
     assert.equal(stAfterReset.officialI18nAutoDisabled, true);
     assert.equal(stAfterReset.config.hostUiTranslation, false);
+
+    // 6. P1-1 regression: two concurrent /api/status calls on startup must BOTH return hostUiTranslation=false + officialI18nAutoDisabled=true
+    fs.writeFileSync(cfgPath, JSON.stringify({ ...cdp.DEFAULT_CONFIG, language: 'zh-CN', hostUiTranslation: true }, null, 2), 'utf8');
+    resetOfficialI18nStartupState();
+    let concurrentRefreshCount = 0;
+    const [r1, r2] = await Promise.all([
+      getStudioStatus({
+        configPath: cfgPath,
+        canCommit: () => true,
+        checkGenerationDriftFn: () => false,
+        detectOfficialHostLocaleFn: async () => {
+          await new Promise((r) => setTimeout(r, 25));
+          return 'zh-CN';
+        },
+        injectOnceFn: async () => {
+          concurrentRefreshCount += 1;
+          await new Promise((r) => setTimeout(r, 15));
+        },
+      }),
+      getStudioStatus({
+        configPath: cfgPath,
+        canCommit: () => true,
+        checkGenerationDriftFn: () => false,
+        detectOfficialHostLocaleFn: async () => {
+          await new Promise((r) => setTimeout(r, 30));
+          return 'zh-CN';
+        },
+        injectOnceFn: async () => {
+          concurrentRefreshCount += 1;
+        },
+      }),
+    ]);
+    assert.equal(concurrentRefreshCount, 1, 'concurrent startup status calls must auto-disable once');
+    assert.equal(r1.config.hostUiTranslation, false);
+    assert.equal(r1.officialI18nAutoDisabled, true);
+    assert.equal(r2.config.hostUiTranslation, false, 'concurrent second /api/status must not return stale hostUiTranslation=true');
+    assert.equal(r2.officialI18nAutoDisabled, true);
+
+    // 7. P2-1 regression: language='en' must NOT auto-disable or mutate config.json on official non-English host
+    fs.writeFileSync(cfgPath, JSON.stringify({ ...cdp.DEFAULT_CONFIG, language: 'en', hostUiTranslation: true }, null, 2), 'utf8');
+    resetOfficialI18nStartupState();
+    let enRefreshCount = 0;
+    const stEn = await getStudioStatus({
+      configPath: cfgPath,
+      canCommit: () => true,
+      checkGenerationDriftFn: () => false,
+      detectOfficialHostLocaleFn: async () => 'zh-CN',
+      injectOnceFn: async () => { enRefreshCount += 1; },
+    });
+    assert.equal(stEn.officialHostLocale, 'zh-CN');
+    assert.equal(stEn.officialI18nAutoDisabled, false);
+    assert.equal(stEn.config.hostUiTranslation, true);
+    assert.equal(enRefreshCount, 0);
+    assert.equal(JSON.parse(fs.readFileSync(cfgPath, 'utf8')).hostUiTranslation, true, 'language=en must never mutate config.json');
+
+    // 8. P1-2 regression: auxiliary loopback page returning '' before workbench file:// page returning 'zh-CN' + shared deadline across hung targets
+    const evaluatedOrder = [];
+    const multiTargetCdp = {
+      isAntigravityPageTarget: () => true,
+      CdpSession: {
+        connect: async (wsUrl) => ({
+          evaluate: async () => {
+            evaluatedOrder.push(wsUrl);
+            return wsUrl.includes('workbench') ? 'zh-CN' : '';
+          },
+          close: () => {},
+        }),
+      },
+    };
+    const multiDetected = await detectOfficialHostLocaleViaCdp({
+      cdpClient: multiTargetCdp,
+      pages: [
+        { webSocketDebuggerUrl: 'ws://127.0.0.1:9222/aux', type: 'iframe', url: 'http://127.0.0.1:8080/c/12345678-1234-1234-1234-1234567890ab' },
+        { webSocketDebuggerUrl: 'ws://127.0.0.1:9222/workbench', type: 'page', url: 'file:///workbench.html' },
+      ],
+    });
+    assert.equal(multiDetected, 'zh-CN');
+    assert.equal(evaluatedOrder[0], 'ws://127.0.0.1:9222/workbench', 'file:// workbench target must be prioritized first');
+
+    const nonFileMultiCdp = {
+      isAntigravityPageTarget: () => true,
+      CdpSession: {
+        connect: async (wsUrl) => ({
+          evaluate: async () => (wsUrl.endsWith('/2') ? 'ja' : ''),
+          close: () => {},
+        }),
+      },
+    };
+    const secondTargetDetected = await detectOfficialHostLocaleViaCdp({
+      cdpClient: nonFileMultiCdp,
+      pages: [
+        { webSocketDebuggerUrl: 'ws://127.0.0.1:9222/1', type: 'page', url: 'http://127.0.0.1:8080/a' },
+        { webSocketDebuggerUrl: 'ws://127.0.0.1:9222/2', type: 'page', url: 'http://127.0.0.1:8080/b' },
+      ],
+    });
+    assert.equal(secondTargetDetected, 'ja', 'must not break early on empty string from first target');
+
+    let hangConnects = 0;
+    const hungCdp = {
+      isAntigravityPageTarget: () => true,
+      CdpSession: {
+        connect: async () => {
+          hangConnects += 1;
+          return new Promise(() => {});
+        },
+      },
+    };
+    const t0 = Date.now();
+    const hungRes = await detectOfficialHostLocaleViaCdp({
+      cdpClient: hungCdp,
+      timeoutMs: 120,
+      pages: [
+        { webSocketDebuggerUrl: 'ws://127.0.0.1:9222/h1', type: 'page', url: 'file:///1.html' },
+        { webSocketDebuggerUrl: 'ws://127.0.0.1:9222/h2', type: 'page', url: 'file:///2.html' },
+        { webSocketDebuggerUrl: 'ws://127.0.0.1:9222/h3', type: 'page', url: 'file:///3.html' },
+      ],
+    });
+    const elapsed = Date.now() - t0;
+    assert.equal(hungRes, '');
+    assert.equal(hangConnects, 1, 'shared deadline must stop after first target consumes budget');
+    assert.ok(elapsed < 280, `shared deadline must stay bounded (got ${elapsed}ms)`);
   } finally {
     resetOfficialI18nStartupState();
     fs.rmSync(tmpDir, { recursive: true, force: true });

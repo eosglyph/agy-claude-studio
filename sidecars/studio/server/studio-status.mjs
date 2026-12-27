@@ -142,7 +142,6 @@ async function getStudioStatus({
   if (upgradeState && (upgradeState.phase === 'restart_required' || upgradeState.phase === 'updating')) {
     return getLightweightUpgradeStatus(upgradeState);
   }
-  let config = cdp.readConfig(configPath);
   const ports = cdp.readActivePorts();
   const watcherLock = lifecycle.readWatcherLockInfo(cdp.PID_FILE, cdp.LOCK_FILE);
   const watcherAlive = Boolean(watcherLock && watcherLock.alive);
@@ -180,6 +179,9 @@ async function getStudioStatus({
     officialHostLocale = '';
   }
 
+  // Read config AFTER CDP awaits so concurrent /api/status or racing POST /api/config never observe stale state.
+  let config = cdp.readConfig(configPath);
+
   const writeLocked =
     Boolean(
       upgradeState &&
@@ -196,6 +198,7 @@ async function getStudioStatus({
   if (
     !officialI18nAutoDisableHandled &&
     officialHostLocale &&
+    config.language !== 'en' &&
     config.hostUiTranslation !== false &&
     !writeLocked &&
     !cdp.isFutureConfigSchema(cdp.readRawConfigObject(configPath))
@@ -214,11 +217,16 @@ async function getStudioStatus({
           }
         } catch {}
       }
+      // Re-read after async refresh in case a manual POST /api/config raced during injectOnce.
+      config = cdp.readConfig(configPath);
     }
   }
 
   const officialI18nAutoDisabled = Boolean(
-    officialI18nAutoDisabledLocale && officialHostLocale && config.hostUiTranslation === false
+    officialI18nAutoDisabledLocale &&
+      officialHostLocale &&
+      config.language !== 'en' &&
+      config.hostUiTranslation === false
   );
 
   const launcher = !activePort

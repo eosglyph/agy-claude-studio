@@ -374,10 +374,15 @@ async function detectOfficialHostLocaleViaCdp({
     }
   }
 
+  const isWorkbenchTarget = (p) => /^(?:vscode-)?file:/i.test(String(p?.url || '').trim());
+  targets.sort((a, b) => Number(isWorkbenchTarget(b)) - Number(isWorkbenchTarget(a)));
+
   let detected = '';
-  let evaluated = false;
   const budgetMs = Math.max(50, Number(timeoutMs) || 800);
+  const deadline = Date.now() + budgetMs;
   for (const p of targets) {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) break;
     let sess = null;
     let timer = null;
     let timedOut = false;
@@ -397,14 +402,16 @@ async function detectOfficialHostLocaleViaCdp({
           timer = setTimeout(() => {
             timedOut = true;
             resolve(null);
-          }, budgetMs);
+          }, remainingMs);
           timer.unref?.();
         }),
       ]);
       if (!timedOut && typeof res === 'string') {
-        detected = normalizeDetectedOfficialLocale(res);
-        evaluated = true;
-        break;
+        const norm = normalizeDetectedOfficialLocale(res);
+        if (norm) {
+          detected = norm;
+          break;
+        }
       }
     } catch {
       // try next target
@@ -414,7 +421,7 @@ async function detectOfficialHostLocaleViaCdp({
     }
   }
 
-  if (useCache && evaluated) {
+  if (useCache && targets.length > 0) {
     officialHostLocaleCache = { at: Date.now(), value: detected };
   }
   return detected;
