@@ -239,9 +239,11 @@
     const systemFontsState = {
       status: 'idle',
       fonts: [],
+      retryAt: 0,
       promise: null,
       openKey: '',
       activeIndex: -1,
+      suppressFocusOpen: false,
     };
     const fontRowUpdaters = new Map();
     let fontOutsideClickBound = false;

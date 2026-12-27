@@ -722,12 +722,11 @@
     function parseTrailingFontSegment(raw) {
       const text = String(raw || '');
       const lastComma = text.lastIndexOf(',');
-      if (lastComma < 0) {
-        return { prefix: '', query: unwrapFontQuotes(text) };
-      }
+      const seg = lastComma < 0 ? text : text.slice(lastComma + 1);
+      const unwrapped = unwrapFontQuotes(seg).replace(/^["']/, '').trim();
       return {
-        prefix: text.slice(0, lastComma + 1),
-        query: unwrapFontQuotes(text.slice(lastComma + 1)),
+        prefix: lastComma < 0 ? '' : text.slice(0, lastComma + 1),
+        query: unwrapped,
       };
     }
 
@@ -803,11 +802,14 @@
         let suggestion = rankAndFilterSystemFonts(fonts, seg, { preferMonospace, limit: 1 })[0] || '';
         if (!suggestion) {
           const compact = lower.replace(/[\s._+-]+/g, '');
-          if (compact.length >= 3) {
+          if (compact.length >= 4) {
             suggestion = compactMap.get(compact) || '';
             if (!suggestion) {
               for (const [ck, name] of compactMap.entries()) {
-                if (ck.includes(compact) || compact.includes(ck)) {
+                if (ck.length < 4) continue;
+                const minLen = Math.min(compact.length, ck.length);
+                const maxLen = Math.max(compact.length, ck.length);
+                if (ck.startsWith(compact) || ((ck.includes(compact) || compact.includes(ck)) && minLen / maxLen >= 0.45)) {
                   suggestion = name;
                   break;
                 }
@@ -841,8 +843,13 @@
       }
     }
 
+    const SYSTEM_FONTS_CLIENT_RETRY_COOLDOWN_MS = 30_000;
+
     function ensureSystemFontsLoaded({ refresh = false } = {}) {
-      if (!refresh && (systemFontsState.status === 'ready' || systemFontsState.status === 'unavailable')) {
+      if (!refresh && systemFontsState.status === 'ready') {
+        return Promise.resolve(systemFontsState.fonts);
+      }
+      if (!refresh && systemFontsState.status === 'unavailable' && Date.now() < (systemFontsState.retryAt || 0)) {
         return Promise.resolve(systemFontsState.fonts);
       }
       if (systemFontsState.promise) return systemFontsState.promise;
@@ -856,10 +863,13 @@
           const data = await res.json();
           const list = Array.isArray(data?.fonts) ? data.fonts.filter((f) => typeof f === 'string' && f.trim()) : [];
           systemFontsState.fonts = list;
-          systemFontsState.status = data?.unavailable && list.length === 0 ? 'unavailable' : 'ready';
+          const isUnavailable = Boolean(data?.unavailable && list.length === 0);
+          systemFontsState.status = isUnavailable ? 'unavailable' : 'ready';
+          systemFontsState.retryAt = isUnavailable ? Date.now() + SYSTEM_FONTS_CLIENT_RETRY_COOLDOWN_MS : 0;
         } catch {
           systemFontsState.fonts = [];
           systemFontsState.status = 'unavailable';
+          systemFontsState.retryAt = Date.now() + SYSTEM_FONTS_CLIENT_RETRY_COOLDOWN_MS;
         } finally {
           if (systemFontsState.promise === run) systemFontsState.promise = null;
           notifyFontRowsUpdated();
@@ -880,12 +890,14 @@
     function ensureFontOutsideClickListener() {
       if (fontOutsideClickBound || typeof document?.addEventListener !== 'function') return;
       fontOutsideClickBound = true;
-      document.addEventListener('mousedown', (ev) => {
+      const closeIfOutside = (ev) => {
         if (!systemFontsState.openKey) return;
         const target = ev?.target;
         const openRow = target?.closest?.(`[data-row-key="${systemFontsState.openKey}"]`);
         if (!openRow) closeOpenFontDropdown();
-      });
+      };
+      document.addEventListener('mousedown', closeIfOutside);
+      document.addEventListener('focusin', closeIfOutside);
     }
 
     function hasDirtyFontDraft() {
@@ -1176,7 +1188,10 @@
         notifyFontRowsUpdated();
       };
 
-      inp.addEventListener('focus', openDropdown);
+      inp.addEventListener('focus', () => {
+        if (systemFontsState.suppressFocusOpen) return;
+        openDropdown();
+      });
       inp.addEventListener('input', () => {
         if (systemFontsState.openKey !== key) {
           systemFontsState.openKey = key;
@@ -1268,7 +1283,8 @@
         } else {
           delete fontDrafts[key];
           syncControls();
-          inp.focus?.();
+          systemFontsState.suppressFocusOpen = true;
+          try { inp.focus?.(); } finally { systemFontsState.suppressFocusOpen = false; }
         }
       });
 
@@ -1318,7 +1334,9 @@
         const fontKey = activeEl.getAttribute?.('data-font-key')
           || activeEl.getAttribute?.('data-font-apply')
           || activeEl.getAttribute?.('data-font-clear')
-          || activeEl.getAttribute?.('data-font-toggle');
+          || activeEl.getAttribute?.('data-font-toggle')
+          || activeEl.closest?.('[data-font-hint]')?.getAttribute?.('data-font-hint')
+          || activeEl.closest?.('[data-font-dropdown]')?.getAttribute?.('data-font-dropdown');
         const clusterParent = activeEl.closest?.('[data-cluster-parent]')?.getAttribute?.('data-cluster-parent') || '';
         if (activeEl.id === 'btn-fine-tune-back') {
           focusTarget = { kind: 'fine-tune-back' };
@@ -2317,10 +2335,14 @@
           }
         }
         if (restoreEl && typeof restoreEl.focus === 'function') {
+          const suppressFontOpen = focusTarget.kind === 'font-input';
+          if (suppressFontOpen) systemFontsState.suppressFocusOpen = true;
           try {
             restoreEl.focus({ preventScroll: true });
           } catch {
             restoreEl.focus();
+          } finally {
+            if (suppressFontOpen) systemFontsState.suppressFocusOpen = false;
           }
         }
       }

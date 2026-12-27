@@ -168,9 +168,12 @@ function callConversationService(method, body, options) {
 }
 
 const SYSTEM_FONTS_TIMEOUT_MS = 4000;
+const SYSTEM_FONTS_WIN_TIMEOUT_MS = 8000;
+const SYSTEM_FONTS_FAILURE_COOLDOWN_MS = 30_000;
 const SYSTEM_FONTS_MAX_BUFFER = 2 * 1024 * 1024;
 const SYSTEM_FONTS_MAX_COUNT = 2000;
 const FONT_FILE_EXTS = new Set(['.ttf', '.otf', '.ttc', '.dfont', '.woff2']);
+const SIDECAR_SECRET_ENV_KEYS = ['ANTIGRAVITY_SIDECAR_UI_TOKEN', 'ANTIGRAVITY_CSRF_TOKEN'];
 
 const WIN_DOTNET_FONTS_PS =
   '[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; ' +
@@ -183,7 +186,13 @@ const WIN_REGISTRY_FONTS_PS =
   "foreach($p in 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts','HKCU:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts'){ " +
   "if(Test-Path $p){ (Get-ItemProperty $p).PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' } | ForEach-Object { $_.Name } } }";
 
-function execFileText(file, args, { execFileFn = execFile, timeoutMs = SYSTEM_FONTS_TIMEOUT_MS } = {}) {
+function buildSanitizedFontChildEnv(baseEnv = process.env) {
+  const env = { ...(baseEnv || {}) };
+  for (const key of SIDECAR_SECRET_ENV_KEYS) delete env[key];
+  return env;
+}
+
+function execFileText(file, args, { execFileFn = execFile, timeoutMs = SYSTEM_FONTS_TIMEOUT_MS, env = process.env } = {}) {
   return new Promise((resolve, reject) => {
     try {
       execFileFn(
@@ -194,6 +203,7 @@ function execFileText(file, args, { execFileFn = execFile, timeoutMs = SYSTEM_FO
           timeout: timeoutMs,
           maxBuffer: SYSTEM_FONTS_MAX_BUFFER,
           windowsHide: true,
+          env: buildSanitizedFontChildEnv(env),
         },
         (err, stdout) => {
           if (err) reject(err);
@@ -211,7 +221,7 @@ function parseFcListFamilies(stdout) {
   for (const rawLine of String(stdout || '').split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line) continue;
-    for (const part of line.split(',')) {
+    for (const part of line.split(/(?<!\\),/)) {
       const cleaned = part.replace(/\\,/g, ',').trim();
       if (cleaned) out.push(cleaned);
     }
@@ -283,14 +293,20 @@ async function enumerateSystemFontsRaw({
   execFileFn = execFile,
   readdirFn = readdir,
   homeDir = homedir(),
-  timeoutMs = SYSTEM_FONTS_TIMEOUT_MS,
+  timeoutMs = undefined,
 } = {}) {
+  const effectiveTimeoutMs =
+    Number.isFinite(timeoutMs) && timeoutMs > 0
+      ? timeoutMs
+      : platform === 'win32'
+      ? SYSTEM_FONTS_WIN_TIMEOUT_MS
+      : SYSTEM_FONTS_TIMEOUT_MS;
   if (platform === 'win32') {
     try {
       const stdout = await execFileText(
         'powershell.exe',
         ['-NoProfile', '-NonInteractive', '-Command', WIN_DOTNET_FONTS_PS],
-        { execFileFn, timeoutMs }
+        { execFileFn, timeoutMs: effectiveTimeoutMs }
       );
       const fonts = normalizeSystemFontList(String(stdout || '').split(/\r?\n/));
       if (fonts.length > 0) return { fonts, unavailable: false };
@@ -299,7 +315,7 @@ async function enumerateSystemFontsRaw({
       const stdout = await execFileText(
         'powershell.exe',
         ['-NoProfile', '-NonInteractive', '-Command', WIN_REGISTRY_FONTS_PS],
-        { execFileFn, timeoutMs }
+        { execFileFn, timeoutMs: effectiveTimeoutMs }
       );
       const fonts = normalizeSystemFontList(parseWindowsRegistryFontNames(stdout));
       if (fonts.length > 0) return { fonts, unavailable: false };
@@ -309,7 +325,7 @@ async function enumerateSystemFontsRaw({
 
   if (platform === 'darwin') {
     try {
-      const stdout = await execFileText('fc-list', [':', 'family'], { execFileFn, timeoutMs });
+      const stdout = await execFileText('fc-list', [':', 'family'], { execFileFn, timeoutMs: effectiveTimeoutMs });
       const fonts = normalizeSystemFontList(parseFcListFamilies(stdout));
       if (fonts.length > 0) return { fonts, unavailable: false };
     } catch {}
@@ -329,7 +345,7 @@ async function enumerateSystemFontsRaw({
   }
 
   try {
-    const stdout = await execFileText('fc-list', [':', 'family'], { execFileFn, timeoutMs });
+    const stdout = await execFileText('fc-list', [':', 'family'], { execFileFn, timeoutMs: effectiveTimeoutMs });
     const fonts = normalizeSystemFontList(parseFcListFamilies(stdout));
     return { fonts, unavailable: fonts.length === 0 };
   } catch {
@@ -340,12 +356,14 @@ async function enumerateSystemFontsRaw({
 const defaultSystemFontsCache = {
   fonts: null,
   unavailable: false,
+  retryAt: 0,
   pending: null,
 };
 
 function clearSystemFontsCache() {
   defaultSystemFontsCache.fonts = null;
   defaultSystemFontsCache.unavailable = false;
+  defaultSystemFontsCache.retryAt = 0;
   defaultSystemFontsCache.pending = null;
 }
 
@@ -355,8 +373,10 @@ async function listSystemFontsApi({
   execFileFn = execFile,
   readdirFn = readdir,
   homeDir = homedir(),
-  timeoutMs = SYSTEM_FONTS_TIMEOUT_MS,
+  timeoutMs = undefined,
   cache = null,
+  nowFn = Date.now,
+  failureCooldownMs = SYSTEM_FONTS_FAILURE_COOLDOWN_MS,
 } = {}) {
   const isDefaultRuntime =
     !cache &&
@@ -366,7 +386,10 @@ async function listSystemFontsApi({
   const store = cache || (isDefaultRuntime ? defaultSystemFontsCache : null);
 
   if (store && !refresh && Array.isArray(store.fonts)) {
-    return { ok: true, fonts: store.fonts, cached: true, unavailable: store.unavailable };
+    const canReuse = !store.unavailable || nowFn() < (store.retryAt || 0);
+    if (canReuse) {
+      return { ok: true, fonts: store.fonts, cached: true, unavailable: store.unavailable };
+    }
   }
   if (store && store.pending) {
     return store.pending;
@@ -384,6 +407,7 @@ async function listSystemFontsApi({
       if (store) {
         store.fonts = result.fonts;
         store.unavailable = result.unavailable;
+        store.retryAt = result.unavailable ? nowFn() + failureCooldownMs : 0;
       }
       return result;
     } catch {
@@ -391,6 +415,7 @@ async function listSystemFontsApi({
       if (store) {
         store.fonts = [];
         store.unavailable = true;
+        store.retryAt = nowFn() + failureCooldownMs;
       }
       return fallback;
     } finally {

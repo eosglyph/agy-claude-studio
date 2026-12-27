@@ -382,7 +382,10 @@ function createStudioDomSandbox() {
         for (const fn of list) fn(eventObj);
         return { prevented };
       },
-      focus() { doc.activeElement = this; },
+      focus() {
+        doc.activeElement = this;
+        this.dispatch('focus');
+      },
       matches(sel) {
         return sel.split(',').some((raw) => {
           const s = raw.trim();
@@ -983,8 +986,8 @@ test('Sidecar /api/system-fonts enumerates lazily, caches, deduplicates, sanitiz
 
   // Parsers & sanitizer
   assert.deepEqual(
-    parseFcListFamilies('PingFang SC,苹方-简\nMaple Mono NF CN\n'),
-    ['PingFang SC', '苹方-简', 'Maple Mono NF CN'],
+    parseFcListFamilies('PingFang SC,苹方-简\nMaple Mono NF CN\nFoo\\, Bar,Baz\n'),
+    ['PingFang SC', '苹方-简', 'Maple Mono NF CN', 'Foo, Bar', 'Baz'],
   );
   assert.deepEqual(
     parseWindowsRegistryFontNames('Microsoft YaHei & Microsoft YaHei UI (TrueType)\nCascadia Code Regular (TrueType)\n'),
@@ -1007,29 +1010,86 @@ test('Sidecar /api/system-fonts enumerates lazily, caches, deduplicates, sanitiz
     ['Arial', 'Maple Mono NF CN', '微软雅黑'],
   );
 
-  // Windows: primary .NET succeeds, deduplicates concurrent requests, caches, and supports refresh
+  // Windows: primary .NET succeeds, strips sidecar secrets from child env, deduplicates concurrent requests, caches, and supports refresh
   let winCalls = 0;
-  const winCache = { fonts: null, unavailable: false, pending: null };
-  const winExec = (file, args, opts, cb) => {
-    winCalls += 1;
-    assert.equal(file, 'powershell.exe');
-    assert.equal(opts.windowsHide, true);
-    setTimeout(() => cb(null, 'Maple Mono NF CN\n微软雅黑\nEvil; color: red\nArial\n'), 10);
+  const winCache = { fonts: null, unavailable: false, retryAt: 0, pending: null };
+  const prevUiToken = process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN;
+  const prevCsrfToken = process.env.ANTIGRAVITY_CSRF_TOKEN;
+  process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN = 'secret-ui-token';
+  process.env.ANTIGRAVITY_CSRF_TOKEN = 'secret-csrf-token';
+  try {
+    const winExec = (file, args, opts, cb) => {
+      winCalls += 1;
+      assert.equal(file, 'powershell.exe');
+      assert.equal(opts.windowsHide, true);
+      assert.equal(opts.timeout, 8000, 'Windows font enumeration uses 8000ms timeout');
+      assert.equal(opts.env?.ANTIGRAVITY_SIDECAR_UI_TOKEN, undefined, 'must strip sidecar UI token from child env');
+      assert.equal(opts.env?.ANTIGRAVITY_CSRF_TOKEN, undefined, 'must strip CSRF token from child env');
+      setTimeout(() => cb(null, 'Maple Mono NF CN\n微软雅黑\nEvil; color: red\nArial\n'), 10);
+    };
+    const [w1, w2] = await Promise.all([
+      listSystemFontsApi({ platform: 'win32', execFileFn: winExec, cache: winCache }),
+      listSystemFontsApi({ platform: 'win32', execFileFn: winExec, cache: winCache }),
+    ]);
+    assert.equal(winCalls, 1, 'concurrent calls must share one enumeration');
+    assert.deepEqual(w1.fonts, ['Arial', 'Maple Mono NF CN', '微软雅黑']);
+    assert.equal(w1.unavailable, false);
+    assert.equal(w2.fonts.length, 3);
+    const w3 = await listSystemFontsApi({ platform: 'win32', execFileFn: winExec, cache: winCache });
+    assert.equal(winCalls, 1, 'cached call must not re-run PowerShell');
+    assert.equal(w3.cached, true);
+    const w4 = await listSystemFontsApi({ refresh: true, platform: 'win32', execFileFn: winExec, cache: winCache });
+    assert.equal(winCalls, 2, 'refresh: true must re-enumerate');
+    assert.equal(w4.cached, false);
+  } finally {
+    if (prevUiToken === undefined) delete process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN;
+    else process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN = prevUiToken;
+    if (prevCsrfToken === undefined) delete process.env.ANTIGRAVITY_CSRF_TOKEN;
+    else process.env.ANTIGRAVITY_CSRF_TOKEN = prevCsrfToken;
+  }
+
+  // P1-2: Backend negative cache uses bounded failure cooldown (auto-retries after cooldown expires)
+  let nowTick = 1000;
+  let transientAttempts = 0;
+  const cooldownCache = { fonts: null, unavailable: false, retryAt: 0, pending: null };
+  const flakyExec = (_f, _a, _o, cb) => {
+    transientAttempts += 1;
+    if (transientAttempts <= 1) cb(new Error('timeout'));
+    else cb(null, 'Maple Mono NF CN\n');
   };
-  const [w1, w2] = await Promise.all([
-    listSystemFontsApi({ platform: 'win32', execFileFn: winExec, cache: winCache }),
-    listSystemFontsApi({ platform: 'win32', execFileFn: winExec, cache: winCache }),
-  ]);
-  assert.equal(winCalls, 1, 'concurrent calls must share one enumeration');
-  assert.deepEqual(w1.fonts, ['Arial', 'Maple Mono NF CN', '微软雅黑']);
-  assert.equal(w1.unavailable, false);
-  assert.equal(w2.fonts.length, 3);
-  const w3 = await listSystemFontsApi({ platform: 'win32', execFileFn: winExec, cache: winCache });
-  assert.equal(winCalls, 1, 'cached call must not re-run PowerShell');
-  assert.equal(w3.cached, true);
-  const w4 = await listSystemFontsApi({ refresh: true, platform: 'win32', execFileFn: winExec, cache: winCache });
-  assert.equal(winCalls, 2, 'refresh: true must re-enumerate');
-  assert.equal(w4.cached, false);
+  const fail1 = await listSystemFontsApi({
+    platform: 'linux',
+    execFileFn: flakyExec,
+    cache: cooldownCache,
+    nowFn: () => nowTick,
+    failureCooldownMs: 30_000,
+  });
+  assert.equal(fail1.unavailable, true);
+  assert.equal(transientAttempts, 1);
+  // Within cooldown: returns cached unavailable without re-spawning
+  nowTick += 10_000;
+  const fail2 = await listSystemFontsApi({
+    platform: 'linux',
+    execFileFn: flakyExec,
+    cache: cooldownCache,
+    nowFn: () => nowTick,
+    failureCooldownMs: 30_000,
+  });
+  assert.equal(fail2.cached, true);
+  assert.equal(fail2.unavailable, true);
+  assert.equal(transientAttempts, 1);
+  // After cooldown expires: retries and succeeds!
+  nowTick += 25_000;
+  const recovered = await listSystemFontsApi({
+    platform: 'linux',
+    execFileFn: flakyExec,
+    cache: cooldownCache,
+    nowFn: () => nowTick,
+    failureCooldownMs: 30_000,
+  });
+  assert.equal(recovered.unavailable, false);
+  assert.deepEqual(recovered.fonts, ['Maple Mono NF CN']);
+  assert.equal(transientAttempts, 2);
 
   // Windows: .NET fails -> falls back to registry keys cleanly
   let winFallbackAttempt = 0;
@@ -1079,6 +1139,9 @@ test('Studio font combobox fetches lazily, fuzzy-matches comma stacks, ranks mon
     'Maple Mono NF CN',
     'Microsoft YaHei',
     'PingFang SC',
+    'Yu',
+    'yyb',
+    '黑体',
     '微软雅黑',
   ];
   let systemFontFetches = 0;
@@ -1157,6 +1220,13 @@ test('Studio font combobox fetches lazily, fuzzy-matches comma stacks, ranks mon
   assert.equal(stackSug.kind, 'suggestion');
   assert.equal(stackSug.applyValue, 'PingFang SC, Maple Mono NF CN');
   assert.equal(api.evaluateFontMatchStatus('UnknownFontXYZ', mockInstalledFonts).kind, 'unmatched');
+  // P2-2: short 2-3 char installed fonts ('Yu', 'yyb', '黑体') must NOT falsely match unrelated long names
+  assert.equal(api.evaluateFontMatchStatus('MyTotallyFakeYummyFont', mockInstalledFonts).kind, 'unmatched');
+  assert.equal(api.evaluateFontMatchStatus('maplemono', mockInstalledFonts).suggestion, 'Maple Mono NF CN');
+
+  // Verify settings-controls.css reserves right padding for always-visible chevron (P2-1)
+  const controlsCss = fs.readFileSync(path.join(ROOT_DIR, 'sidecars', 'studio', 'ui', 'styles', 'settings-controls.css'), 'utf8');
+  assert.match(controlsCss, /input\.font-family-input\s*\{[^}]*padding:\s*4px 24px 4px 8px;/);
 
   // Initial render does NOT fetch /api/system-fonts (zero startup cost)
   api.setCurrentConfig({ ...cdp.DEFAULT_CONFIG, language: 'zh-CN', chatFontFamily: '', codeFontFamily: '' });
@@ -1183,8 +1253,8 @@ test('Studio font combobox fetches lazily, fuzzy-matches comma stacks, ranks mon
   assert.ok(['Cascadia Code', 'Consolas', 'Maple Mono NF CN'].includes(opts[1].getAttribute('data-font-option')));
   assert.match(opts[1].querySelector('.font-option-name').style.fontFamily, /^"[^"]+", /);
 
-  // Live comma-stack fuzzy filtering + keyboard ArrowDown + Enter selection replaces ONLY trailing segment
-  codeInput.value = 'Maple Mono NF CN, 微软';
+  // Live comma-stack fuzzy filtering (including unclosed leading quote) + keyboard ArrowDown + Enter selection
+  codeInput.value = "'Maple Mono NF CN', '微软";
   codeInput.dispatch('input');
   const filteredOpts = codeDropdown.querySelectorAll('button.font-option-btn');
   assert.equal(filteredOpts.length, 2, 'host default + 微软雅黑');
@@ -1194,9 +1264,12 @@ test('Studio font combobox fetches lazily, fuzzy-matches comma stacks, ranks mon
   assert.equal(filteredOpts[1].classList.contains('is-active'), true);
   codeInput.dispatch('keydown', { key: 'Enter' });
   await api.flushSaveQueue();
-  assert.deepEqual(Array.from(savedCalls.pop()), ['codeFontFamily', 'Maple Mono NF CN, 微软雅黑']);
+  assert.deepEqual(Array.from(savedCalls.pop()), ['codeFontFamily', "'Maple Mono NF CN', 微软雅黑"]);
+  // P1-1: Real focus() dispatch during renderForm restoration must NOT reopen dropdown!
+  assert.equal(api.getSystemFontsState().openKey, '', 'dropdown must stay closed after Enter selection + focus restore');
+  assert.equal(sections.querySelector('[data-row-key="codeFontFamily"]')?.querySelector('.font-dropdown')?.hidden, true);
 
-  // Clickable suggestion hint adopts & saves in one click
+  // Clickable suggestion hint adopts & saves in one click, restores focus to input (NOT Clear), and keeps dropdown closed
   const chatRow = sections.querySelector('[data-row-key="chatFontFamily"]');
   const chatInput = chatRow.querySelector('input.font-family-input');
   const chatHint = chatRow.querySelector('.font-match-hint');
@@ -1204,29 +1277,47 @@ test('Studio font combobox fetches lazily, fuzzy-matches comma stacks, ranks mon
   chatInput.dispatch('input');
   const sugBtn = chatHint.querySelector('button.font-suggest-btn');
   assert.ok(sugBtn, 'close match must render clickable suggestion');
+  sugBtn.focus();
   sugBtn.dispatch('click');
   await api.flushSaveQueue();
   assert.deepEqual(Array.from(savedCalls.pop()), ['chatFontFamily', 'Maple Mono NF CN']);
+  assert.equal(doc.activeElement?.getAttribute?.('data-font-key'), 'chatFontFamily', 'suggestion click restores focus to input');
+  assert.equal(api.getSystemFontsState().openKey, '', 'suggestion click keeps dropdown closed after focus restore');
 
   // Unmatched font shows gentle non-blocking hint and still allows manual Apply
   const chatRow2 = sections.querySelector('[data-row-key="chatFontFamily"]');
   const chatInput2 = chatRow2.querySelector('input.font-family-input');
   const chatApply2 = chatRow2.querySelector('button.font-apply-btn');
   const chatHint2 = chatRow2.querySelector('.font-match-hint');
-  chatInput2.value = 'MyUnlistedLocalFont';
+  chatInput2.value = 'MyTotallyFakeYummyFont';
   chatInput2.dispatch('input');
   assert.equal(chatHint2.classList.contains('is-unmatched'), true);
   assert.equal(chatApply2.disabled, false, 'unmatched font must never block Apply');
 
-  // Escape closes open dropdown first without wiping user draft; click-outside also closes
+  // Escape closes open dropdown first without wiping user draft; click-outside & Tab focusin also close
   assert.equal(api.getSystemFontsState().openKey, 'chatFontFamily');
   chatInput2.dispatch('keydown', { key: 'Escape' });
   assert.equal(api.getSystemFontsState().openKey, '');
-  assert.equal(chatInput2.value, 'MyUnlistedLocalFont', 'first Escape closes dropdown without erasing draft');
+  assert.equal(chatInput2.value, 'MyTotallyFakeYummyFont', 'first Escape closes dropdown without erasing draft');
   chatInput2.dispatch('focus');
   assert.equal(api.getSystemFontsState().openKey, 'chatFontFamily');
   doc.dispatch('mousedown', { target: doc.body });
   assert.equal(api.getSystemFontsState().openKey, '', 'click outside closes dropdown');
+  chatInput2.dispatch('focus');
+  assert.equal(api.getSystemFontsState().openKey, 'chatFontFamily');
+  doc.dispatch('focusin', { target: doc.body });
+  assert.equal(api.getSystemFontsState().openKey, '', 'Tab focusin outside closes dropdown');
   assert.equal(systemFontFetches, 1, 'cached client font list must not re-fetch');
+
+  // P1-2: Client unavailable state retries after cooldown expires
+  fontsUnavailable = true;
+  api.getSystemFontsState().status = 'unavailable';
+  api.getSystemFontsState().fonts = [];
+  api.getSystemFontsState().retryAt = Date.now() - 1;
+  fontsUnavailable = false;
+  chatInput2.dispatch('focus');
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(systemFontFetches, 2, 'expired client unavailable cooldown must retry /api/system-fonts');
+  assert.equal(api.getSystemFontsState().status, 'ready');
   assert.ok(codeHint);
 });
