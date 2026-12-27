@@ -290,12 +290,14 @@ test('unified artifact naming, native plugin payload, and version parity stay co
   assert.deepEqual(getArtifactNames('v2.1.0'), {
     version: '2.1.0',
     windowsInstaller: 'Claude-Studio-v2.1.0-Windows-x64.exe',
+    macosInstaller: 'Claude-Studio-v2.1.0-macOS-Universal.dmg',
     pluginZip: 'Claude-Studio-v2.1.0-plugin.zip',
   });
   assert.equal(createManifest('v2.1.0').version, '2.1.0');
   assert.deepEqual(getArtifactNames('v2.3.2-beta.1'), {
     version: '2.3.2-beta.1',
     windowsInstaller: 'Claude-Studio-v2.3.2-beta.1-Windows-x64.exe',
+    macosInstaller: 'Claude-Studio-v2.3.2-beta.1-macOS-Universal.dmg',
     pluginZip: 'Claude-Studio-v2.3.2-beta.1-plugin.zip',
   });
   assert.equal(createManifest('v2.3.2-beta.1').version, '2.3.2-beta.1');
@@ -366,8 +368,8 @@ test('published Studio loads and every registered Stop command resolves in the p
 });
 
 test('Windows C# sources define native plugin installer contract and stay strictly C# 5 compatible', () => {
-  const csClient = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'), 'utf8');
-  const csSetup = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'setup', 'Program.cs'), 'utf8');
+  const csClient = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'windows', 'common', 'CdpClient.cs'), 'utf8');
+  const csSetup = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'windows', 'setup', 'Program.cs'), 'utf8');
 
   assert.match(csClient, /public\s+const\s+int\s+DefaultStartupGraceSeconds\s*=\s*90\s*;/);
   assert.match(csClient, /EnsureAntigravityWithCdpAsync/);

@@ -14,6 +14,9 @@
     "watch": "node src/inject.js --watch",
     "remove": "node src/remove.js",
     "build:locales": "node scripts/build-locale-packs.mjs",
-    "build:installer": "node scripts/build-installer.mjs"
+    "build:installer": "node scripts/build-installer.mjs",
+    "build:installer:win": "node scripts/build-installer.mjs --target win",
+    "build:installer:macos": "node scripts/build-installer.mjs --target macos",
+    "build:installer:all": "node scripts/build-installer.mjs --target all"
   }
 }
