@@ -157,7 +157,7 @@
         id: 'translation',
         iconKey: 'translation',
         titleKey: 'grpTranslation',
-        keys: ['language', 'translationDepth', 'pluginPageTranslate'],
+        keys: ['language', 'yieldOfficialI18n', 'translationDepth', 'pluginPageTranslate'],
       },
       {
         id: 'telemetry',

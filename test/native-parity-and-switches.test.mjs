@@ -505,6 +505,8 @@ test('Sidecar settings UI has 5-locale entries, updated groups, flat sub-rows, a
   for (const lang of ['zh-CN', 'zh-TW', 'yue', 'en', 'ja']) {
     const items = api.TEXTS[lang]?.items;
     assert.ok(items?.quotaAutoRetry?.[0] && items?.quotaAutoRetry?.[1], `${lang} must define quotaAutoRetry`);
+    assert.ok(items?.yieldOfficialI18n?.[0] && items?.yieldOfficialI18n?.[1], `${lang} must define yieldOfficialI18n`);
+    assert.equal(items.yieldOfficialI18n.length, 2, `${lang} yieldOfficialI18n must render as a toggle switch (2-tuple)`);
     assert.ok(items?.compactEnhance?.[0] && items?.compactEnhance?.[1], `${lang} must define compactEnhance`);
     assert.deepEqual(Array.from(items.smartRenameAutoMode[2], ([value]) => value), ['off', 'turn1', 'turn2']);
     assert.deepEqual(Array.from(items.smartRenamePreset[2], ([value]) => value), ['verb', 'topic', 'concise_en', 'custom']);
@@ -619,11 +621,15 @@ test('Sidecar settings UI has 5-locale entries, updated groups, flat sub-rows, a
   for (const [key, parent, off, on] of [
     ['sidebarGlassOpacity', 'glassEffect', false, true],
     ['placeholderStyle', 'composerRestyle', false, true], ['homeRipple', 'homeLayout', 'off', 'studio'],
+    ['yieldOfficialI18n', 'language', 'en', 'zh-CN'],
     ['pluginPageTranslate', 'language', 'en', 'ja'],
   ]) {
     assert.equal(api.isRowDimmed(key, { [parent]: off }), true);
     assert.equal(api.isRowDimmed(key, { [parent]: on }), false);
   }
+  assert.equal(api.isRowCollapsedByParent('yieldOfficialI18n', { language: 'en' }), true);
+  assert.equal(api.isRowCollapsedByParent('yieldOfficialI18n', { language: 'zh-CN' }), false);
+  assert.equal(api.ATTACHED_SUB_KEYS.has('yieldOfficialI18n'), false, 'yieldOfficialI18n sits below i18n-packs-box as a flat standard row');
   for (const subKey of [
     'sidebarGlassOpacity', 'effortDockPill', 'orchestratorCompactIcon', 'compactPreset',
     'ringMode', 'nativeContextRing', 'hudTopBarMode', 'hudTopBarQuota', 'thoughtAutoExpand',
@@ -1157,13 +1163,17 @@ test('dormancy classification accounts for every default and config validator', 
     'paletteFollowSystem', 'sidebarGlassOpacity', 'homeRipple', 'placeholderStyle', 'effortDockPill', 'effortAccent',
     'inlineStats', 'footerLayout', 'cacheTtlHint', 'ringMode', 'quotaCycleMode', 'quotaRingStyle', 'nativeContextRing', 'ringOrder', 'turnBadges', 'turnBadgeHeatBar', 'turnBadgeHeatMode', 'hudTopBar', 'hudTopBarMode', 'hudTopBarQuota', 'hudTopBarQuotaLabel', 'hudBottomBar', 'hudRimProgress', 'hudPolish',
     'orchestratorCompactIcon', 'compactPill', 'compactPreset', 'compactCustomText',
-    'pluginPageTranslate', 'translationDepth', 'i18nIgnoreSelectors', 'pinnedToolbarPlugins', 'receivePrerelease',
+    'pluginPageTranslate', 'yieldOfficialI18n', 'translationDepth', 'i18nIgnoreSelectors', 'pinnedToolbarPlugins', 'receivePrerelease',
     'thoughtAutoTranslate', 'thoughtAutoExpand'];
   assert.equal(cdp.sanitizeConfig({ sidebarExtensionsSection: true }).sidebarExtensionsSection, true, 'unlocked Labs Chat toggle preserves true');
   for (const key of new Set([...Object.keys(cdp.DEFAULT_CONFIG), ...Object.keys(cdp.CONFIG_VALIDATORS)])) {
     const val = key === 'nativeContextRing' ? 'hide' : typeof cdp.DEFAULT_CONFIG[key] === 'boolean' ? true : cdp.DEFAULT_CONFIG[key];
     assert.equal(disabled({ ...ALL_OFF_CONFIG, [key]: val }), passive.includes(key), key);
   }
+  assert.equal(disabled({ ...ALL_OFF_CONFIG, yieldOfficialI18n: true }), true, 'yieldOfficialI18n=true stays dormant');
+  assert.equal(disabled({ ...ALL_OFF_CONFIG, yieldOfficialI18n: false }), true, 'yieldOfficialI18n=false stays dormant');
+  assert.equal(cdp.isAllFeaturesDisabled({ ...ALL_OFF_CONFIG, yieldOfficialI18n: true }), true, 'cdp dormancy parity for yieldOfficialI18n=true');
+  assert.equal(cdp.isAllFeaturesDisabled({ ...ALL_OFF_CONFIG, yieldOfficialI18n: false }), true, 'cdp dormancy parity for yieldOfficialI18n=false');
   assert.equal(disabled({ ...ALL_OFF_CONFIG, translationDepth: 'keep-terms' }), true, 'term overlay has no independent lifecycle');
   const { sidebarPolish, sidebarEmptyCollapse, sidebarExtensionsSection, windowUnreadBadge, compactChatLayout, ...previousConfig } = ALL_OFF_CONFIG;
   delete previousConfig.smartRenameMenu;

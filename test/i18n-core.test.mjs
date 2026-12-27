@@ -4,13 +4,16 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import vm from 'node:vm';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
+const cdp = require('../src/cdp.js');
 const i18nCore = require('../src/i18n-core.js');
 const i18nLocales = require('../src/i18n-locales.js');
 const i18nSync = require('../src/i18n-sync.js');
 const sidecarCore = require('../src/sidecar-core.js');
+import { readStudioHtml } from '../sidecars/studio/server/html-bundle.mjs';
 
 function createMiniDom() {
   const FILTER_ACCEPT = 1;
@@ -2460,5 +2463,447 @@ test('P1-R1 & P2-R1: fast en -> ja -> en bounce self-heals in Swarm and main run
     globalThis.MutationObserver = prevMO;
     globalThis.__agCsI18nCore = prevCore;
     globalThis.__agCsLocales = prevLocales;
+  }
+});
+
+test('yieldOfficialI18n toggle: createDomTranslator supports false override, live true <-> false hot-toggle, MO translation, and safe revert', () => {
+  const dom = createMiniDom();
+  const { doc, makeEl, NodeFilter } = dom;
+  const prevNF = globalThis.NodeFilter;
+  const prevMO = globalThis.MutationObserver;
+  const observers = [];
+
+  class HotToggleMO {
+    constructor(cb) {
+      this.cb = cb;
+      this.active = false;
+      observers.push(this);
+    }
+    observe() { this.active = true; }
+    disconnect() { this.active = false; }
+    takeRecords() { return []; }
+    trigger(recs = []) { if (this.active) this.cb(recs); }
+  }
+
+  globalThis.NodeFilter = NodeFilter;
+  globalThis.MutationObserver = HotToggleMO;
+  doc.defaultView.MutationObserver = HotToggleMO;
+
+  let hostUiLang = 'zh-CN';
+  doc.documentElement.setAttribute('lang', 'zh-CN');
+  doc.defaultView.chrome = {
+    i18n: {
+      getUILanguage: () => hostUiLang,
+      getMessage: (id) => String(id || ''),
+    },
+  };
+
+  try {
+    const btn = makeEl('button', { text: 'Preferences' });
+    const badge = makeEl('span', { text: 'Needs review' });
+    doc.body.append(btn, badge);
+
+    // 1. Default yieldOfficialI18n=true yields when official zh-CN is active
+    const translator = i18nCore.createDomTranslator((lang) => i18nLocales.resolveLocaleBundle(lang));
+    assert.equal(translator.yieldOfficialI18n, true);
+    translator.setLanguage('zh-CN', doc);
+    assert.equal(translator.yieldedToOfficial, true);
+    assert.equal(translator.officialHostLocale, 'zh-CN');
+    assert.equal(translator.stats().yieldOfficialI18n, true);
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-i18n-yield'), 'zh-CN');
+    assert.equal(btn.textContent, 'Preferences');
+
+    // 2. Flip yieldOfficialI18n -> false: exits yield, removes attribute, translates residual English nodes, preserves official html[lang]
+    translator.setLanguage('zh-CN', doc, true, 'full', false);
+    assert.equal(translator.yieldOfficialI18n, false);
+    assert.equal(translator.yieldedToOfficial, false);
+    assert.equal(translator.officialHostLocale, '');
+    assert.equal(translator.stats().yieldOfficialI18n, false);
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-i18n-yield'), null);
+    assert.equal(doc.documentElement.getAttribute('lang'), 'zh-CN');
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-cjk'), '1');
+    assert.equal(btn.textContent, '偏好设置');
+    assert.equal(badge.textContent, '待审核');
+
+    // 3. While yieldOfficialI18n=false, MutationObserver translates newly added nodes without entering yield
+    const activeMo = observers.filter((o) => o.active).pop();
+    assert.ok(activeMo);
+    const dynBtn = makeEl('button', { text: 'Show tool arguments' });
+    doc.body.append(dynBtn);
+    activeMo.trigger([{ type: 'childList', target: doc.body, addedNodes: [dynBtn] }]);
+    assert.equal(dynBtn.textContent, '显示工具参数');
+    assert.equal(translator.yieldedToOfficial, false);
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-i18n-yield'), null);
+
+    // 4. Switch to language='en' while yieldOfficialI18n=false and official host is CJK ('ja'):
+    //    must preserve official host html[lang]='ja' and keep data-ag-cs-cjk='1'
+    hostUiLang = 'ja';
+    doc.documentElement.setAttribute('lang', 'ja');
+    translator.setLanguage('en', doc, false, 'full', false);
+    assert.equal(btn.textContent, 'Preferences');
+    assert.equal(doc.documentElement.getAttribute('lang'), 'ja', 'setLanguage(en) must not clobber official host html[lang]');
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-cjk'), '1', 'CJK official host keeps data-ag-cs-cjk');
+
+    // 5. Re-apply zh-CN with yieldOfficialI18n=false on ja official host -> translates, still never clobbers html[lang]='ja'
+    translator.setLanguage('zh-CN', doc, false, 'full', false);
+    assert.equal(btn.textContent, '偏好设置');
+    assert.equal(doc.documentElement.getAttribute('lang'), 'ja', 'forced plugin translation must not clobber official host html[lang]');
+
+    // 6. Flip yieldOfficialI18n -> true: immediately yields and reverts injected translations without clobbering html[lang]
+    translator.setLanguage('zh-CN', doc, true, 'full', true);
+    assert.equal(translator.yieldOfficialI18n, true);
+    assert.equal(translator.yieldedToOfficial, true);
+    assert.equal(translator.officialHostLocale, 'ja');
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-i18n-yield'), 'ja');
+    assert.equal(btn.textContent, 'Preferences');
+    assert.equal(doc.documentElement.getAttribute('lang'), 'ja');
+
+    // 7. Re-enable forced translation then revert(): cleans up plugin DOM and data-ag-cs-cjk without clobbering official html[lang]
+    translator.setLanguage('zh-CN', doc, true, 'full', false);
+    assert.equal(btn.textContent, '偏好设置');
+    translator.revert(doc);
+    assert.equal(btn.textContent, 'Preferences');
+    assert.equal(doc.documentElement.getAttribute('lang'), 'ja', 'revert while yieldOfficialI18n=false must preserve official html[lang]');
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-cjk'), null);
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-i18n-yield'), null);
+
+    translator.destroy();
+  } finally {
+    globalThis.NodeFilter = prevNF;
+    globalThis.MutationObserver = prevMO;
+  }
+});
+
+test('yieldOfficialI18n live hot-toggle in main window (theme.js + dock.js observer) has zero infinite-loop re-triggers', () => {
+  const dom = createMiniDom();
+  const { doc, makeEl, NodeFilter } = dom;
+  doc.hidden = false;
+  doc.readyState = 'complete';
+  doc.title = 'Antigravity';
+  doc.addEventListener = () => {};
+  doc.removeEventListener = () => {};
+  doc.getElementById = (id) => doc.querySelector(`#${id}`);
+  doc.createElement = (tag) => {
+    const el = makeEl(tag);
+    el.style = { setProperty() {}, getPropertyValue() { return ''; }, removeProperty() {} };
+    el.remove = () => {
+      if (el.parentElement) {
+        const idx = el.parentElement.childNodes.indexOf(el);
+        if (idx >= 0) el.parentElement.childNodes.splice(idx, 1);
+        el.parentElement = null;
+        el.parentNode = null;
+      }
+      el.isConnected = false;
+    };
+    return el;
+  };
+  doc.documentElement.setAttribute('lang', 'zh-CN');
+  doc.body.classList = {
+    contains: (c) => c === 'dark',
+    add: () => {},
+    remove: () => {},
+    toggle: () => false,
+  };
+  doc.documentElement.classList = {
+    contains: () => false,
+    add: () => {},
+    remove: () => {},
+    toggle: () => false,
+  };
+  doc.documentElement.style = { setProperty() {}, getPropertyValue() { return ''; }, removeProperty() {} };
+  doc.head = makeEl('head');
+  doc.documentElement.append(doc.head);
+
+  const btn = makeEl('button', { text: 'Preferences' });
+  const badge = makeEl('span', { text: 'Needs review' });
+  doc.body.append(btn, badge);
+
+  const observers = [];
+  class MainMO {
+    constructor(cb) {
+      this.cb = cb;
+      this.active = false;
+      this.targets = [];
+      observers.push(this);
+    }
+    observe(target, opts) {
+      this.active = true;
+      this.targets.push({ target, filter: opts?.attributeFilter || null });
+    }
+    disconnect() {
+      this.active = false;
+    }
+    takeRecords() { return []; }
+    trigger(recs = []) { if (this.active) this.cb(recs); }
+  }
+
+  let hostUiLang = 'zh-CN';
+  const sandbox = {
+    document: doc,
+    NodeFilter,
+    MutationObserver: MainMO,
+    ResizeObserver: class { observe() {} disconnect() {} },
+    location: { protocol: 'file:', pathname: '/workbench.html', href: 'file:///workbench.html', origin: 'null', search: '' },
+    chrome: {
+      i18n: {
+        getUILanguage: () => hostUiLang,
+        getMessage: (id) => String(id || ''),
+      },
+    },
+    localStorage: {
+      _map: new Map(),
+      getItem(k) { return this._map.has(k) ? this._map.get(k) : null; },
+      setItem(k, v) { this._map.set(k, String(v)); },
+      removeItem(k) { this._map.delete(k); },
+    },
+    getComputedStyle: () => ({ display: 'block', visibility: 'visible', backgroundColor: 'rgb(24, 24, 27)', color: 'rgb(236, 238, 242)', getPropertyValue: () => '' }),
+    requestAnimationFrame: (fn) => { fn(0); return 1; },
+    cancelAnimationFrame: () => {},
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    setInterval: () => 1,
+    clearInterval: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    Math, Date, JSON, Map, Set, WeakMap, Array, Object, String, Number, Boolean, Promise, RegExp, Symbol, Uint8Array, Float32Array, Intl,
+    encodeURIComponent,
+    console,
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  doc.defaultView = sandbox;
+
+  const baseCfg = {
+    ...cdp.DEFAULT_CONFIG,
+    language: 'zh-CN',
+    yieldOfficialI18n: true,
+    mascot: 'off',
+    pinRightPane: 'off',
+    usageStatsEnabled: false,
+    homeRipple: false,
+    workingDots: false,
+    smoothCaret: false,
+  };
+
+  try {
+    const res = vm.runInNewContext(cdp.buildInjectExpression(baseCfg), sandbox);
+    assert.equal(res.status, 'ok');
+
+    // 1. Default yieldOfficialI18n=true on official zh-CN host: yields, keeps CJK attr
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-i18n-yield'), 'zh-CN');
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-cjk'), '1');
+    assert.equal(sandbox.__agCsI18n.yieldedToOfficial, true);
+    assert.equal(btn.textContent, 'Preferences');
+
+    // Wrap domTranslator.setLanguage to count calls and detect any observer infinite loop
+    const origSetLanguage = sandbox.__agCsI18n.setLanguage;
+    let setLangCalls = 0;
+    sandbox.__agCsI18n.setLanguage = (...args) => {
+      setLangCalls += 1;
+      return origSetLanguage(...args);
+    };
+
+    // 2. Live toggle yieldOfficialI18n -> false via RendererConfigDeltaV1
+    const codeHash = sandbox.__agClaudeStudio.codeHash;
+    const deltaFalse = cdp.buildRendererConfigDelta({ ...baseCfg, yieldOfficialI18n: false }, codeHash);
+    assert.equal(deltaFalse.yieldOfficialI18n, false);
+    assert.equal(sandbox.__agClaudeStudio.refreshDelta(deltaFalse), true);
+
+    assert.equal(setLangCalls, 1, 'toggling yieldOfficialI18n=false should invoke setLanguage exactly once');
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-i18n-yield'), null);
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-cjk'), '1');
+    assert.equal(doc.documentElement.getAttribute('lang'), 'zh-CN');
+    assert.equal(sandbox.__agCsI18n.yieldedToOfficial, false);
+    assert.equal(btn.textContent, '偏好设置');
+    assert.equal(badge.textContent, '待审核');
+
+    // 3. Fire dock.js hostThemeObserver repeatedly while yieldOfficialI18n=false on zh-CN host:
+    //    MUST NOT re-trigger applyRootAttrs() / setLanguage()!
+    const hostThemeObs = observers.find(
+      (o) => o.active && o.targets.some((t) => t.target === doc.documentElement && t.filter?.includes('lang'))
+    );
+    assert.ok(hostThemeObs, 'dock.js hostThemeObserver must observe documentElement lang');
+    setLangCalls = 0;
+    for (let i = 0; i < 5; i += 1) {
+      hostThemeObs.trigger([{ type: 'attributes', target: doc.documentElement, attributeName: 'lang' }]);
+    }
+    assert.equal(setLangCalls, 0, 'hostThemeObserver must NOT loop applyRootAttrs/setLanguage when yieldOfficialI18n=false');
+
+    // 4. Live toggle yieldOfficialI18n -> true via RendererConfigDeltaV1 (default omitted from delta)
+    const deltaTrue = cdp.buildRendererConfigDelta({ ...baseCfg, yieldOfficialI18n: true }, codeHash);
+    assert.equal(Object.hasOwn(deltaTrue, 'yieldOfficialI18n'), false, 'default yieldOfficialI18n=true must add +0 B to delta');
+    assert.equal(sandbox.__agClaudeStudio.refreshDelta(deltaTrue), true);
+
+    assert.equal(setLangCalls, 1, 'toggling yieldOfficialI18n=true should invoke setLanguage once');
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-i18n-yield'), 'zh-CN');
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-cjk'), '1');
+    assert.equal(sandbox.__agCsI18n.yieldedToOfficial, true);
+    assert.equal(btn.textContent, 'Preferences');
+
+    // 5. Destroy preserves official host html[lang] and cleans data-ag-cs-* attributes
+    sandbox.__agClaudeStudio.destroy();
+    assert.equal(doc.documentElement.getAttribute('lang'), 'zh-CN');
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-i18n-yield'), null);
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-cjk'), null);
+  } finally {
+    try { sandbox.__agClaudeStudio?.destroy(); } catch {}
+  }
+});
+
+test('yieldOfficialI18n live hot-toggle in Swarm mountSidecar (sidecar-core.js) has zero officialLangObserver re-trigger loop', () => {
+  const dom = createMiniDom();
+  const { doc, makeEl, NodeFilter } = dom;
+  const prevWin = globalThis.window;
+  const prevDoc = globalThis.document;
+  const prevNF = globalThis.NodeFilter;
+  const prevMO = globalThis.MutationObserver;
+  const prevCore = globalThis.__agCsI18nCore;
+  const prevLocales = globalThis.__agCsLocales;
+
+  const langObservers = [];
+  class SidecarMO {
+    constructor(cb) {
+      this.cb = cb;
+      this.active = false;
+      this.target = null;
+      this.filter = null;
+      langObservers.push(this);
+    }
+    observe(target, opts) {
+      this.active = true;
+      this.target = target;
+      this.filter = opts?.attributeFilter || null;
+    }
+    disconnect() { this.active = false; }
+    takeRecords() { return []; }
+    trigger(recs = []) { if (this.active) this.cb(recs); }
+  }
+
+  let hostUiLang = 'ja';
+  doc.documentElement.setAttribute('lang', 'ja');
+  const mockWin = {
+    location: { href: 'plugin://swarm--board-yield-toggle/' },
+    chrome: {
+      i18n: {
+        getUILanguage: () => hostUiLang,
+        getMessage: (id) => String(id || ''),
+      },
+    },
+  };
+  doc.defaultView = mockWin;
+  mockWin.MutationObserver = SidecarMO;
+
+  globalThis.window = mockWin;
+  globalThis.document = doc;
+  globalThis.NodeFilter = NodeFilter;
+  globalThis.MutationObserver = SidecarMO;
+  globalThis.__agCsI18nCore = i18nCore;
+  globalThis.__agCsLocales = i18nLocales;
+
+  try {
+    const btn = makeEl('button', { text: 'Preferences' });
+    doc.body.append(btn);
+
+    const api = sidecarCore.mountSidecar({ language: 'zh-CN', yieldOfficialI18n: true, codeHash: 'h-yield' });
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-i18n-yield'), 'ja');
+    assert.equal(mockWin.__agCsI18n.yieldedToOfficial, true);
+    assert.equal(btn.textContent, 'Preferences');
+
+    const rootLangObs = langObservers.find((o) => o.active && o.target === doc.documentElement && o.filter?.includes('lang'));
+    assert.ok(rootLangObs);
+
+    const origSetLang = mockWin.__agCsI18n.setLanguage;
+    let setLangCalls = 0;
+    mockWin.__agCsI18n.setLanguage = (...args) => {
+      setLangCalls += 1;
+      return origSetLang(...args);
+    };
+
+    // Hot-toggle yieldOfficialI18n -> false
+    api.refreshConfig({ yieldOfficialI18n: false });
+    assert.equal(setLangCalls, 1);
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-i18n-yield'), null);
+    assert.equal(mockWin.__agCsI18n.yieldedToOfficial, false);
+    assert.equal(btn.textContent, '偏好设置');
+    assert.equal(doc.documentElement.getAttribute('lang'), 'ja');
+
+    // Fire officialLangObserver repeatedly: must NOT loop applyConfig/setLanguage
+    setLangCalls = 0;
+    for (let i = 0; i < 5; i += 1) {
+      rootLangObs.trigger([{ type: 'attributes', target: doc.documentElement, attributeName: 'lang' }]);
+    }
+    assert.equal(setLangCalls, 0, 'officialLangObserver must NOT loop when yieldOfficialI18n=false');
+
+    // Hot-toggle yieldOfficialI18n -> true
+    api.refreshConfig({ yieldOfficialI18n: true });
+    assert.equal(setLangCalls, 1);
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-i18n-yield'), 'ja');
+    assert.equal(mockWin.__agCsI18n.yieldedToOfficial, true);
+    assert.equal(btn.textContent, 'Preferences');
+
+    api.destroy();
+    assert.equal(rootLangObs.active, false);
+    assert.equal(doc.documentElement.getAttribute('lang'), 'ja');
+  } finally {
+    globalThis.window = prevWin;
+    globalThis.document = prevDoc;
+    globalThis.NodeFilter = prevNF;
+    globalThis.MutationObserver = prevMO;
+    globalThis.__agCsI18nCore = prevCore;
+    globalThis.__agCsLocales = prevLocales;
+  }
+});
+
+test('yieldOfficialI18n config schema, RendererConfigDeltaV1 budget, and Studio Settings form rendering', () => {
+  assert.equal(cdp.DEFAULT_CONFIG.yieldOfficialI18n, true);
+  assert.equal(cdp.CONFIG_VALIDATORS.yieldOfficialI18n, 'boolean');
+  assert.equal(cdp.validateConfigSetting('yieldOfficialI18n', true), true);
+  assert.equal(cdp.validateConfigSetting('yieldOfficialI18n', false), true);
+  assert.equal(cdp.validateConfigSetting('yieldOfficialI18n', 'yes'), false);
+  assert.equal(cdp.sanitizeConfig({ yieldOfficialI18n: false }).yieldOfficialI18n, false);
+  assert.equal(cdp.sanitizeConfig({ yieldOfficialI18n: 'bad' }).yieldOfficialI18n, true);
+
+  // Delta budget: +0 B when default true, tiny and well below 3072 B when false
+  const defaultScript = cdp.buildConfigScriptExpression(cdp.DEFAULT_CONFIG, 'hash-test');
+  const falseScript = cdp.buildConfigScriptExpression({ ...cdp.DEFAULT_CONFIG, yieldOfficialI18n: false }, 'hash-test');
+  const defaultBytes = Buffer.byteLength(defaultScript, 'utf8');
+  const falseBytes = Buffer.byteLength(falseScript, 'utf8');
+  assert.ok(!defaultScript.includes('yieldOfficialI18n'), 'default yieldOfficialI18n=true must not appear in delta script');
+  assert.ok(falseScript.includes('"yieldOfficialI18n":false'), 'yieldOfficialI18n=false must serialize in delta script');
+  assert.ok(falseBytes > defaultBytes && falseBytes < cdp.CONFIG_SCRIPT_BUDGET_BYTES, `expected ${defaultBytes} < ${falseBytes} < ${cdp.CONFIG_SCRIPT_BUDGET_BYTES}`);
+
+  // Studio HTML rendering check for isSwitchChecked, ordering, and 5-locale toast label
+  const studioHtml = readStudioHtml();
+  const scriptMatch = studioHtml.match(/<script>([\s\S]*)<\/script>/);
+  assert.ok(scriptMatch, 'Studio HTML must include inline script bundle');
+  const scriptSrc = scriptMatch[1];
+
+  const i18nStart = scriptSrc.indexOf('const PALETTE_OPTS = {');
+  const i18nEnd = scriptSrc.indexOf('const ALL_SETTINGS_GROUP_IDS =');
+  const switchStart = scriptSrc.indexOf('function isSwitchChecked(');
+  const switchEnd = scriptSrc.indexOf('function getSelectCurrentValue(');
+  const nameStart = scriptSrc.indexOf('function getSettingDisplayName(');
+  const nameEnd = scriptSrc.indexOf('\n    }', nameStart) + 6;
+  assert.ok(i18nStart > 0 && i18nEnd > i18nStart && switchStart > 0 && switchEnd > switchStart && nameStart > 0);
+
+  const api = vm.runInNewContext(
+    `let currentConfig = { language: 'zh-CN' };
+     const getEffectivePinRightPane = () => 'studio';
+     ${scriptSrc.slice(i18nStart, i18nEnd)}
+     ${scriptSrc.slice(switchStart, switchEnd)}
+     ${scriptSrc.slice(nameStart, nameEnd)}
+     ({ TEXTS, GROUP_DEFS, isSwitchChecked, getSettingDisplayName })`,
+    { Set, Array, Object }
+  );
+
+  const trGroup = api.GROUP_DEFS.find((g) => g.id === 'translation');
+  assert.deepEqual(Array.from(trGroup.keys), ['language', 'yieldOfficialI18n', 'translationDepth', 'pluginPageTranslate']);
+  assert.equal(api.isSwitchChecked('yieldOfficialI18n', {}, true), true, 'undefined defaults to checked');
+  assert.equal(api.isSwitchChecked('yieldOfficialI18n', { yieldOfficialI18n: true }, true), true);
+  assert.equal(api.isSwitchChecked('yieldOfficialI18n', { yieldOfficialI18n: false }, true), false);
+
+  for (const lang of ['zh-CN', 'zh-TW', 'yue', 'en', 'ja']) {
+    const label = api.getSettingDisplayName('yieldOfficialI18n', api.TEXTS[lang]);
+    assert.ok(label && label !== 'yieldOfficialI18n', `${lang} must return localized toast label for yieldOfficialI18n`);
   }
 });

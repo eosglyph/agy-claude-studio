@@ -143,6 +143,7 @@ const CURRENT_CONFIG_SCHEMA_VERSION = 3;
 const DEFAULT_CONFIG = {
   configSchemaVersion: CURRENT_CONFIG_SCHEMA_VERSION,
   language: 'zh-CN',
+  yieldOfficialI18n: true,
   translationDepth: 'full',
   palette: 'claude',
   paletteFollowSystem: false,
@@ -219,6 +220,7 @@ const DEFAULT_CONFIG = {
 // Shared declarative schema consumed by inject.js and installer build manifests.
 const CONFIG_VALIDATORS = {
   language: ['zh-CN', 'zh-TW', 'yue', 'en', 'ja'],
+  yieldOfficialI18n: 'boolean',
   translationDepth: ['full', 'keep-terms'],
   palette: ['obsidian', 'obsidian-dark', 'claude', 'claude-dark', 'host'],
   paletteFollowSystem: 'boolean',
@@ -375,7 +377,7 @@ function writeFileAtomic(filePath, content) {
 // in an already-running Sidecar process (whose require.cache still holds an older ui-runtime.js)
 // never throws a TypeError during config sanitization.
 function isAllFeaturesDisabled(cfg) {
-  // Child settings (ripple, placeholder, page translation, translation depth, effort accent, HUD children under
+  // Child settings (ripple, placeholder, page translation, official i18n yield, translation depth, effort accent, HUD children under
   // usageStatsEnabled, compact preset/text and pinned IDs) have no independent renderer lifecycle when their parent
   // toggle is off. Schema/launcher/channel/polling settings alone likewise need no renderer hooks.
   return cfg.language === 'en' && cfg.palette === 'host' && cfg.homeLayout === 'off' &&

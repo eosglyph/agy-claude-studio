@@ -1,6 +1,7 @@
 {
   "configSchemaVersion": 3,
   "language": "zh-CN",
+  "yieldOfficialI18n": true,
   "translationDepth": "full",
   "palette": "claude",
   "paletteFollowSystem": false,

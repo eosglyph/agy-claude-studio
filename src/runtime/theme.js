@@ -396,12 +396,21 @@
   let lastAppliedI18nPackKey = 'none';
   let lastTranslationDepth = 'full';
   let lastOfficialHostLocale = '';
+  let lastYieldOfficialI18n = true;
   let lastHudPolishAttr = '';
 
   function detectOfficialHostLocale() {
     return i18nCore && typeof i18nCore.detectOfficialHostLocale === 'function'
       ? i18nCore.detectOfficialHostLocale(typeof window !== 'undefined' ? window : globalThis)
       : '';
+  }
+
+  function isYieldOfficialI18nEnabled() {
+    return runtime.cfg?.yieldOfficialI18n !== false;
+  }
+
+  function getEffectiveOfficialYieldLocale() {
+    return isYieldOfficialI18nEnabled() ? detectOfficialHostLocale() : '';
   }
 
   function computeI18nPackKey(pack, hash) {
@@ -876,11 +885,13 @@
       refreshOpenContextPopover();
     }
     lastHudPolishAttr = nextHudPolishAttr;
-    const officialHostLocale = detectOfficialHostLocale();
+    const rawOfficialHostLocale = detectOfficialHostLocale();
+    const yieldOfficialI18n = isYieldOfficialI18nEnabled();
+    const effectiveOfficialYieldLocale = yieldOfficialI18n ? rawOfficialHostLocale : '';
     setHtmlAttr('data-ag-cs-lang', lang);
     const isCjk =
       (i18nCore && typeof i18nCore.isCjkLanguage === 'function' ? i18nCore.isCjkLanguage(lang) : isZh()) ||
-      /^(?:zh|ja|ko|yue)(?:[-_]|$)/i.test(officialHostLocale);
+      /^(?:zh|ja|ko|yue)(?:[-_]|$)/i.test(rawOfficialHostLocale);
     if (isCjk) setHtmlAttr('data-ag-cs-cjk', '1');
     else removeHtmlAttr('data-ag-cs-cjk');
 
@@ -904,25 +915,29 @@
     const prevLang = lastAppliedLang;
     const prevPackKey = lastAppliedI18nPackKey;
     const prevOfficialHostLocale = lastOfficialHostLocale;
+    const prevYieldOfficialI18n = lastYieldOfficialI18n;
     const translatorOfficialLocale = domTranslator?.officialHostLocale || '';
     const packChanged = nextPackKey !== prevPackKey;
+    const yieldPrefChanged = yieldOfficialI18n !== prevYieldOfficialI18n;
     const officialChanged =
-      officialHostLocale !== prevOfficialHostLocale ||
-      (Boolean(domTranslator) && officialHostLocale !== translatorOfficialLocale);
+      effectiveOfficialYieldLocale !== prevOfficialHostLocale ||
+      yieldPrefChanged ||
+      (Boolean(domTranslator) && effectiveOfficialYieldLocale !== translatorOfficialLocale);
     activeI18nPackOverride = nextPackOverride;
     const depth = runtime.cfg.translationDepth === 'keep-terms' ? 'keep-terms' : 'full';
     if (lang !== prevLang || packChanged || depth !== lastTranslationDepth || officialChanged) {
       lastTranslationDepth = depth;
       lastAppliedLang = lang;
       lastAppliedI18nPackKey = nextPackKey;
-      lastOfficialHostLocale = officialHostLocale;
+      lastOfficialHostLocale = effectiveOfficialYieldLocale;
+      lastYieldOfficialI18n = yieldOfficialI18n;
       if (typeof window !== 'undefined' && window.__agI18n && typeof window.__agI18n.revert === 'function') {
         try {
           window.__agI18n.revert();
         } catch {}
       }
       if (domTranslator && typeof domTranslator.setLanguage === 'function') {
-        domTranslator.setLanguage(lang, document, packChanged || officialChanged, depth);
+        domTranslator.setLanguage(lang, document, packChanged || officialChanged, depth, yieldOfficialI18n);
       }
       if (prevLang !== '') {
         refreshOpenUiForLanguage();
@@ -953,7 +968,7 @@
     readOrchestratorPrefHint, syncOrRestoreOrchestratorPlanner, rememberStandardModel,
     clockCleanups, setTimeout, clearTimeout, setInterval, clearInterval, requestAnimationFrame,
     cancelAnimationFrame, snapshotWaiters, saveSetting, getLang, detectOfficialHostLocale,
-    getLastOfficialHostLocale: () => lastOfficialHostLocale, uiText, fmtBucketReset,
+    getEffectiveOfficialYieldLocale, getLastOfficialHostLocale: () => lastOfficialHostLocale, uiText, fmtBucketReset,
     detectHostTheme, isDarkTheme, cleanupLegacyAuroraArtifacts, effortCutCache,
     invalidateEffortCutCache, cancelPendingEffortBadgeRaf, isEffortSliderEnabled,
     syncWindowsTitleBarOverlay, onWindowFocusTitleBar, applyRootAttrs, syncSystemPaletteListener,

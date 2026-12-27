@@ -1283,20 +1283,30 @@
     const html = document.documentElement;
     const nextHostTheme = detectHostTheme();
     const nextPalette = getEffectivePalette();
-    const nextOfficialLocale =
+    const rawOfficialLocale =
       typeof runtime.detectOfficialHostLocale === 'function' ? runtime.detectOfficialHostLocale() : '';
+    const nextEffectiveYieldLocale =
+      typeof runtime.getEffectiveOfficialYieldLocale === 'function'
+        ? runtime.getEffectiveOfficialYieldLocale()
+        : (runtime.cfg?.yieldOfficialI18n !== false ? rawOfficialLocale : '');
     const currentYield = html?.getAttribute?.('data-ag-cs-i18n-yield') || '';
     const lastTrackedOfficial =
       typeof runtime.getLastOfficialHostLocale === 'function'
         ? runtime.getLastOfficialHostLocale()
         : currentYield;
     const translatorOfficial = runtime.domTranslator?.officialHostLocale || '';
+    const i18nCore = globalThis.__agCsI18nCore;
+    const expectedCjk =
+      (i18nCore && typeof i18nCore.isCjkLanguage === 'function' ? i18nCore.isCjkLanguage(getLang()) : getLang() !== 'en') ||
+      /^(?:zh|ja|ko|yue)(?:[-_]|$)/i.test(rawOfficialLocale);
+    const cjkMismatch = Boolean(html) && (html.getAttribute('data-ag-cs-cjk') === '1') !== expectedCjk;
     if (html && (
       html.getAttribute('data-ag-cs-host-theme') !== nextHostTheme ||
       html.getAttribute('data-ag-cs-palette') !== nextPalette ||
-      currentYield !== nextOfficialLocale ||
-      lastTrackedOfficial !== nextOfficialLocale ||
-      (Boolean(runtime.domTranslator) && nextOfficialLocale !== translatorOfficial)
+      currentYield !== nextEffectiveYieldLocale ||
+      lastTrackedOfficial !== nextEffectiveYieldLocale ||
+      (Boolean(runtime.domTranslator) && nextEffectiveYieldLocale !== translatorOfficial) ||
+      cjkMismatch
     )) {
       applyRootAttrs();
       return;

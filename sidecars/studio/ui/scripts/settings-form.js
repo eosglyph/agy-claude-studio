@@ -193,7 +193,7 @@
 
     function isSwitchChecked(key, cfg, statsOn) {
       if (
-        key === 'glassEffect' || key === 'orchestratorSwitch' || key === 'pluginPageTranslate' ||
+        key === 'glassEffect' || key === 'orchestratorSwitch' || key === 'yieldOfficialI18n' || key === 'pluginPageTranslate' ||
         key === 'thoughtTranslate' || key === 'toolbarPluginPin' || key === 'workedForSummary' ||
         key === 'conversationFork' || key === 'quotaAutoRetry' || key === 'compactEnhance' ||
         key === 'geminiLoader' || key === 'workingDots' || key === 'turnBadges' || key === 'hudTopBarQuota' ||
