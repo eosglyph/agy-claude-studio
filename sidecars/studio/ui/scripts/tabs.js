@@ -161,6 +161,7 @@
       if (typeof expandedClusters !== 'undefined') expandedClusters.clear();
       if (typeof compactDraftDirty !== 'undefined') compactDraftDirty = false;
       if (typeof compactDraftValue !== 'undefined') compactDraftValue = null;
+      if (typeof fontDrafts !== 'undefined') fontDrafts = {};
       if (typeof smartRenameState !== 'undefined' && typeof clearSmartRenameDraft === 'function') clearSmartRenameDraft();
       setActiveTab('chat', { persist: false });
       syncSettingsAccordionDom();

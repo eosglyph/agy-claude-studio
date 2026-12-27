@@ -773,13 +773,22 @@
 
   function formatCustomFontFamilyCss(raw) {
     if (typeof raw !== 'string') return '';
+    if (/[\x00-\x1f\x7f]/.test(raw)) return '';
     const trimmed = raw.trim();
-    if (!trimmed || trimmed.length > 120 || /[\x00-\x1f\x7f]/.test(trimmed)) return '';
+    if (!trimmed || trimmed.length > 120) return '';
     const parts = trimmed.split(',');
     if (parts.length > 5) return '';
     const formatted = [];
     for (let i = 0; i < parts.length; i += 1) {
-      const seg = parts[i].trim().replace(/ {2,}/g, ' ');
+      let seg = parts[i].trim();
+      if (
+        seg.length >= 2 &&
+        ((seg[0] === '"' && seg[seg.length - 1] === '"') ||
+          (seg[0] === "'" && seg[seg.length - 1] === "'"))
+      ) {
+        seg = seg.slice(1, -1).trim();
+      }
+      seg = seg.replace(/ {2,}/g, ' ');
       if (
         !seg ||
         !FONT_FAMILY_SEGMENT_RE.test(seg) ||

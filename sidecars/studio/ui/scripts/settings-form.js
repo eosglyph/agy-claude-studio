@@ -752,6 +752,7 @@
       const clearBtn = document.createElement('button');
       clearBtn.type = 'button';
       clearBtn.className = 'font-clear-btn';
+      clearBtn.setAttribute('data-font-clear', key);
       clearBtn.setAttribute('aria-label', fontUi.clear || 'Clear font');
       clearBtn.title = fontUi.clear || 'Clear font';
       clearBtn.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
@@ -766,21 +767,23 @@
         const raw = String(inp.value || '');
         const trimmed = raw.trim();
         const dirty = trimmed !== savedVal;
-        fontDrafts[key] = dirty ? { dirty: true, value: raw } : { dirty: false, value: savedVal };
+        if (dirty) fontDrafts[key] = { dirty: true, value: raw };
+        else delete fontDrafts[key];
         applyBtn.disabled = !dirty;
-        const showClear = Boolean(raw.length > 0 || savedVal.length > 0);
+        const showClear = raw.length > 0;
         clearBtn.hidden = !showClear;
         wrap.classList.toggle('has-clear', showClear);
       };
 
       const commitFont = () => {
-        const nextVal = String(inp.value || '').trim();
+        const raw = String(inp.value || '');
+        const nextVal = raw.trim();
         if (nextVal === savedVal) {
           delete fontDrafts[key];
           syncControls();
           return;
         }
-        delete fontDrafts[key];
+        fontDrafts[key] = { dirty: true, value: raw };
         void saveOne(key, nextVal);
       };
 
@@ -799,10 +802,11 @@
 
       clearBtn.addEventListener('click', () => {
         inp.value = '';
-        delete fontDrafts[key];
         if (savedVal !== '') {
+          fontDrafts[key] = { dirty: true, value: '' };
           void saveOne(key, '');
         } else {
+          delete fontDrafts[key];
           syncControls();
           inp.focus?.();
         }
@@ -846,9 +850,14 @@
         const subKey = activeEl.getAttribute?.('data-sub-key');
         const segKey = activeEl.getAttribute?.('data-seg-key');
         const segVal = activeEl.getAttribute?.('data-seg-val');
+        const fontKey = activeEl.getAttribute?.('data-font-key')
+          || activeEl.getAttribute?.('data-font-apply')
+          || activeEl.getAttribute?.('data-font-clear');
         const clusterParent = activeEl.closest?.('[data-cluster-parent]')?.getAttribute?.('data-cluster-parent') || '';
         if (activeEl.id === 'btn-fine-tune-back') {
           focusTarget = { kind: 'fine-tune-back' };
+        } else if (fontKey) {
+          focusTarget = { kind: 'font-input', key: fontKey };
         } else if (ctxKey) {
           focusTarget = { kind: 'ctx-pill', key: ctxKey };
         } else if (clusterKey) {
@@ -868,7 +877,6 @@
       if (!preserveCompactDraft) {
         compactDraftDirty = false;
         compactDraftValue = null;
-        fontDrafts = {};
       }
       if (!statsOn || cfg?.inlineStats === false) {
         expandedClusters.delete('inlineStats');
@@ -1809,6 +1817,8 @@
         let restoreEl = null;
         if (focusTarget.kind === 'fine-tune-back') {
           restoreEl = fineTuneOpen ? container.querySelector?.('#btn-fine-tune-back') : null;
+        } else if (focusTarget.kind === 'font-input') {
+          restoreEl = container.querySelector?.(`input.font-family-input[data-font-key="${focusTarget.key}"]`);
         } else if (focusTarget.kind === 'ctx-pill') {
           restoreEl = container.querySelector?.(`button.ctx-menu-pill[data-ctx-key="${focusTarget.key}"]`)
             || container.querySelector?.('[data-row-key="contextMenus"] input[type="checkbox"]')
@@ -1833,7 +1843,7 @@
           if (rowNode) {
             const tagSel = focusTarget.tag.toLowerCase();
             restoreEl = rowNode.querySelector?.(tagSel) || rowNode.querySelector?.('input, select, button');
-            if (restoreEl?.disabled) restoreEl = rowNode.querySelector?.('textarea:not(:disabled)') || null;
+            if (restoreEl?.disabled || restoreEl?.hidden) restoreEl = rowNode.querySelector?.('input:not(:disabled), textarea:not(:disabled)') || null;
           } else if (focusTarget.clusterParent) {
             restoreEl = container.querySelector?.(`button.cluster-summary-btn[data-cluster-key="${focusTarget.clusterParent}"]`)
               || container.querySelector?.(`[data-row-key="${focusTarget.clusterParent}"] input, [data-row-key="${focusTarget.clusterParent}"] select`);

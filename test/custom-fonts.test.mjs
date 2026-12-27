@@ -504,7 +504,10 @@ test('custom font validation & sanitization accept real local fonts and reject C
     assert.equal(cdp.validateConfigSetting(key, 'M+ 1m'), true);
     assert.equal(cdp.validateConfigSetting(key, '思源黑体 CN'), true);
     assert.equal(cdp.validateConfigSetting(key, 'ヒラギノ角ゴ ProN'), true);
+    assert.equal(cdp.validateConfigSetting(key, "'Fira Code', monospace"), true, 'matched outer single quotes accepted');
+    assert.equal(cdp.validateConfigSetting(key, '"Maple Mono NF CN", \'PingFang SC\''), true, 'matched outer quotes accepted');
     assert.equal(cdp.validateConfigSetting(key, 'A'.repeat(120)), true, 'exact 120-char length allowed');
+    assert.equal(cdp.validateConfigSetting(key, '  ' + 'A'.repeat(120) + '  '), true, 'trim-before-length parity with sanitizer');
 
     // Invalid / CSS injection payloads must be rejected
     const badInputs = [
@@ -513,7 +516,18 @@ test('custom font validation & sanitization accept real local fonts and reject C
       true,
       [],
       '   ',
+      '""',
+      "''",
+      "'   '",
+      "'Fira Code\"",
+      '"\'Fira Code\'"',
+      '"inherit"',
+      "'initial'",
+      '"Maple\\" ; color: red"',
+      '"Maple"; color: red',
+      '"Maple, Mono"',
       'A'.repeat(121),
+      '  ' + 'A'.repeat(121) + '  ',
       'Maple Mono; color: red',
       'Maple Mono} body { display: none',
       'Maple Mono{font-size:99px}',
@@ -549,13 +563,17 @@ test('custom font validation & sanitization accept real local fonts and reject C
   assert.equal(cdp.formatFontFamilyCss('Maple Mono NF CN, PingFang SC'), '"Maple Mono NF CN", "PingFang SC"');
   assert.equal(cdp.formatFontFamilyCss('LXGW WenKai, Serif'), '"LXGW WenKai", serif');
   assert.equal(cdp.formatFontFamilyCss('Maple Mono NF CN, monospace'), '"Maple Mono NF CN", monospace');
+  assert.equal(cdp.formatFontFamilyCss("'Fira Code', monospace"), '"Fira Code", monospace');
+  assert.equal(cdp.formatFontFamilyCss('"Maple Mono NF CN", \'PingFang SC\''), '"Maple Mono NF CN", "PingFang SC"');
+  assert.equal(cdp.formatFontFamilyCss('  ' + 'A'.repeat(120) + '  '), '"' + 'A'.repeat(120) + '"');
   assert.equal(cdp.formatFontFamilyCss(''), '');
   assert.equal(cdp.formatFontFamilyCss('Maple; color: red'), '');
+  assert.equal(cdp.formatFontFamilyCss('"Maple"; color: red'), '');
   assert.equal(cdp.formatFontFamilyCss('url(https://evil.example/x.woff2)'), '');
 
-  // sanitizeConfig normalizes whitespace and drops invalid persisted values
+  // sanitizeConfig normalizes whitespace, unwraps matched outer quotes, and drops invalid persisted values
   const sanitized = cdp.sanitizeConfig({
-    chatFontFamily: '  LXGW   WenKai , PingFang SC  ',
+    chatFontFamily: '  "LXGW   WenKai" , \'PingFang SC\'  ',
     codeFontFamily: 'Maple; color: red',
   });
   assert.equal(sanitized.chatFontFamily, 'LXGW WenKai, PingFang SC');
@@ -601,18 +619,27 @@ test('custom fonts respect RendererConfigDeltaV1 3072-byte UTF-8 budget and omit
 });
 
 test('custom fonts respect dormancy guard, apply independently, and tear down cleanly', () => {
-  // 1. All-off with empty fonts stays dormant (0 observers, no font attrs/vars)
-  const dormantDom = createRuntimeDomSandbox();
-  try {
-    assert.equal(cdp.isAllFeaturesDisabled(ALL_OFF_CONFIG), true);
-    vm.runInNewContext(cdp.buildInjectExpression(ALL_OFF_CONFIG), dormantDom.sandbox);
-    assert.equal(dormantDom.observerConstructions(), 0, 'empty fonts must not wake dormant runtime');
-    assert.equal(dormantDom.html.getAttribute('data-ag-cs-chat-font'), null);
-    assert.equal(dormantDom.html.getAttribute('data-ag-cs-code-font'), null);
-    assert.equal(dormantDom.html.style.getPropertyValue('--ag-cs-chat-font'), '');
-    assert.equal(dormantDom.html.style.getPropertyValue('--ag-cs-code-font'), '');
-  } finally {
-    dormantDom.sandbox.__agClaudeStudio?.destroy?.();
+  // 1. All-off with empty OR invalid non-empty fonts stays dormant (0 observers, no font attrs/vars)
+  for (const [label, extra] of [
+    ['empty fonts', {}],
+    ['CSS injection string', { chatFontFamily: 'Evil; color: red' }],
+    ['disallowed CSS keyword', { codeFontFamily: 'inherit' }],
+    ['url() payload', { chatFontFamily: 'url(https://evil.example/x.woff2)' }],
+    ['too many segments', { codeFontFamily: 'F1, F2, F3, F4, F5, F6' }],
+  ]) {
+    const cfg = { ...ALL_OFF_CONFIG, ...extra };
+    assert.equal(cdp.isAllFeaturesDisabled(cfg), true, `cdp dormancy for ${label}`);
+    const dormantDom = createRuntimeDomSandbox();
+    try {
+      vm.runInNewContext(cdp.buildInjectExpression(cfg), dormantDom.sandbox);
+      assert.equal(dormantDom.observerConstructions(), 0, `${label} must not wake dormant runtime`);
+      assert.equal(dormantDom.html.getAttribute('data-ag-cs-chat-font'), null);
+      assert.equal(dormantDom.html.getAttribute('data-ag-cs-code-font'), null);
+      assert.equal(dormantDom.html.style.getPropertyValue('--ag-cs-chat-font'), '');
+      assert.equal(dormantDom.html.style.getPropertyValue('--ag-cs-code-font'), '');
+    } finally {
+      dormantDom.sandbox.__agClaudeStudio?.destroy?.();
+    }
   }
 
   // 2. Setting chatFontFamily alone wakes runtime and applies ONLY chat font
@@ -698,15 +725,29 @@ test('scoped conversation font CSS preserves host fallbacks and avoids broad sel
   assert.doesNotMatch(fontCss, /--font-sans\s*:/, 'must never overwrite host --font-sans');
   assert.doesNotMatch(fontCss, /--font-mono\s*:/, 'must never overwrite host --font-mono');
 
-  // Targets user bubbles, assistant Markdown prose, inline code, and .md-code-surface .code-block / .line-content
+  // Targets user bubbles, assistant Markdown prose, descendant .font-sans, plain <pre>, inline code, .font-mono, and .md-code-surface .code-block / .line-content
   assert.match(fontCss, /\[data-ag-cs-chat-font="on"\]\s+\[data-testid="user-message-bubble"\]/);
-  assert.match(fontCss, /\[data-ag-cs-chat-font="on"\]\s+\[data-testid="planner-response-text"\]/);
+  assert.match(fontCss, /\[data-ag-cs-chat-font="on"\]\s+\[data-testid="planner-response-text"\]\s+\.font-sans/);
+  assert.match(fontCss, /\[data-ag-cs-chat-font="on"\]:not\(\[data-ag-cs-code-font="on"\]\)\s+\[data-testid="planner-response-text"\]\s+pre/);
+  assert.match(fontCss, /\[data-ag-cs-chat-font="on"\]:not\(\[data-ag-cs-code-font="on"\]\)\s+\[data-testid="user-message-bubble"\]\s+pre/);
+  assert.match(fontCss, /\[data-ag-cs-code-font="on"\]\s+\[data-testid="planner-response-text"\]\s+pre/);
   assert.match(fontCss, /\[data-ag-cs-code-font="on"\]\s+\[data-testid="planner-response-text"\]\s+code/);
+  assert.match(fontCss, /\[data-ag-cs-code-font="on"\]\s+\[data-testid="planner-response-text"\]\s+\.font-mono/);
   assert.match(fontCss, /\[data-ag-cs-code-font="on"\]\s+\[data-testid="planner-response-text"\]\s+\.md-code-surface\s+\.code-block\s+\.line-content/);
 
-  // Protects buttons & code block headers from inheriting chat/code font, and excludes composer/IDE/terminal
-  assert.match(fontCss, /\[data-ag-cs-chat-font="on"\]\s+\[data-testid="planner-response-text"\]\s+\.md-code-surface\s*>\s*:first-child/);
-  assert.match(fontCss, /\[data-ag-cs-code-font="on"\]\s+\[data-testid="planner-response-text"\]\s+\.md-code-surface\s+button/);
+  // Symmetric UI-control protection guards appear AFTER prose and pre/code rules in the cascade
+  const codeBlockRuleIdx = fontCss.indexOf('/* Custom conversation code font');
+  const guardRuleIdx = fontCss.indexOf('/* Keep buttons, toolbars, code-block headers');
+  assert.ok(codeBlockRuleIdx >= 0 && guardRuleIdx > codeBlockRuleIdx, 'UI protection rules must appear after prose & pre/code rules');
+  const guardCss = fontCss.slice(guardRuleIdx);
+  for (const container of ['[data-testid="planner-response-text"]', '.planner-response-text', '[data-testid="agent-response"] .select-text']) {
+    assert.ok(guardCss.includes(`${container} [role="toolbar"]`), `chat-font toolbar guard for ${container}`);
+    assert.ok(guardCss.includes(`${container} .ag-cs-compact-plan-card`), `compact-plan-card guard for ${container}`);
+    assert.ok(guardCss.includes(`${container} .md-code-surface > :first-child:not(.code-block)`), `header guard for ${container}`);
+    assert.ok(guardCss.includes(`${container} .md-code-surface > :first-child:not(.code-block) .font-sans`), `header .font-sans guard for ${container}`);
+    assert.ok(guardCss.includes(`${container} .md-code-surface [role="toolbar"]`), `code-font toolbar guard for ${container}`);
+    assert.ok(guardCss.includes(`${container} pre button`), `code-font pre button guard for ${container}`);
+  }
   assert.doesNotMatch(fontCss, /agent-input-box|monaco-editor|xterm|ag-cs-ripple/);
 });
 
@@ -716,31 +757,46 @@ test('Studio UI renders custom font controls in all 5 locales and supports Apply
   assert.ok(scriptMatches.length > 0, 'Studio HTML must include inline script');
   const studioJs = scriptMatches[scriptMatches.length - 1][1];
 
-  const { sandbox, sections } = createStudioDomSandbox();
+  const { sandbox, doc, sections } = createStudioDomSandbox();
+  let mockSaveHandler = async (url, { body }) => {
+    const parsed = JSON.parse(body || '{}');
+    savedCalls.push([parsed.key, parsed.value]);
+    return {
+      json: async () => ({
+        ok: true,
+        config: { ...api.getCurrentConfig(), [parsed.key]: parsed.value },
+      }),
+    };
+  };
   const savedCalls = [];
 
-  // Extract state/localization/options/form functions from the Studio bundle
-  const cutIdx = studioJs.indexOf('    let configSaveQueue = Promise.resolve();');
-  assert.ok(cutIdx > 0, 'expected actions.js marker in bundled Studio script');
+  // Include real actions.js saveOne/applySaveConfigResult up to refreshStatus
+  const cutIdx = studioJs.indexOf('    async function refreshStatus() {');
+  assert.ok(cutIdx > 0, 'expected refreshStatus marker in bundled Studio script');
   const evalCode = `
     ${studioJs.slice(0, cutIdx)}
-    function saveOne(k, v) { globalThis.__savedCalls.push([k, v]); }
-    function saveMany(u, k) { globalThis.__savedCalls.push([k, u]); }
-    function getEffectiveConfig() { return currentConfig; }
+    window.sidecar = { fetch: (url, opts) => globalThis.__mockFetch(url, opts) };
     function isSettingsGroupCollapsed(id) { return id !== 'appearance'; }
     function renderNotifySection() {}
     function renderSettingsRail() {}
+    function renderStaticChrome() {}
     function syncHostThemeAttr() {}
+    function requestHostThemeFromParent() {}
+    function setActiveTab() {}
+    function syncSettingsAccordionDom() {}
     globalThis.__studioApi = {
       TEXTS,
       GROUP_DEFS,
       renderForm,
+      saveOne,
+      resetStudioUiPreferences,
       getCurrentConfig: () => currentConfig,
       setCurrentConfig: (c) => { currentConfig = c; },
       getFontDrafts: () => fontDrafts,
+      flushSaveQueue: () => configSaveQueue,
     };
   `;
-  sandbox.__savedCalls = savedCalls;
+  sandbox.__mockFetch = (url, opts) => mockSaveHandler(url, opts);
   vm.runInNewContext(evalCode, sandbox);
   const api = sandbox.__studioApi;
 
@@ -786,25 +842,83 @@ test('Studio UI renders custom font controls in all 5 locales and supports Apply
   assert.equal(chatInput.value, '');
   assert.equal(chatApply.disabled, true);
 
-  // Enter saves trimmed value
-  chatInput.value = '  LXGW WenKai  ';
+  // P1-2 Bug A: Applying codeFontFamily preserves sibling unsaved chatFontFamily draft & restores focus to code input
+  chatInput.value = 'LXGW WenKai';
   chatInput.dispatch('input');
-  chatInput.dispatch('keydown', { key: 'Enter' });
-  assert.deepEqual(Array.from(savedCalls.pop()), ['chatFontFamily', 'LXGW WenKai']);
+  const codeInput = codeRow.querySelector('input.font-family-input');
+  const codeApply = codeRow.querySelector('button.font-apply-btn');
+  codeInput.value = '  Maple Mono NF CN  ';
+  codeInput.dispatch('input');
+  codeApply.focus();
+  codeApply.dispatch('click');
+  await api.flushSaveQueue();
+  assert.deepEqual(Array.from(savedCalls.pop()), ['codeFontFamily', 'Maple Mono NF CN']);
+  const chatAfterSiblingSave = sections.querySelector('[data-row-key="chatFontFamily"]')?.querySelector('input.font-family-input');
+  assert.equal(chatAfterSiblingSave?.value, 'LXGW WenKai', 'sibling unsaved chatFontFamily draft must survive codeFontFamily save');
+  assert.equal(doc.activeElement?.getAttribute?.('data-font-key'), 'codeFontFamily', 'focus restores to codeFontFamily input');
 
-  // Clicking Apply button saves trimmed value
-  chatInput.value = 'PingFang SC';
-  chatInput.dispatch('input');
-  chatApply.dispatch('click');
-  assert.deepEqual(Array.from(savedCalls.pop()), ['chatFontFamily', 'PingFang SC']);
+  // P1-2 Bug B & C: Rejected save retains user input so they can fix it, and never focuses hidden Clear button
+  mockSaveHandler = async (url, { body }) => {
+    const parsed = JSON.parse(body || '{}');
+    savedCalls.push([parsed.key, parsed.value]);
+    return {
+      json: async () => ({
+        ok: false,
+        rejected: [parsed.key],
+        config: { ...api.getCurrentConfig() },
+      }),
+    };
+  };
+  const chatRow2 = sections.querySelector('[data-row-key="chatFontFamily"]');
+  const chatInput2 = chatRow2.querySelector('input.font-family-input');
+  const chatApply2 = chatRow2.querySelector('button.font-apply-btn');
+  chatInput2.value = 'Evil; color: red';
+  chatInput2.dispatch('input');
+  chatApply2.focus();
+  chatApply2.dispatch('click');
+  await api.flushSaveQueue();
+  const chatAfterReject = sections.querySelector('[data-row-key="chatFontFamily"]')?.querySelector('input.font-family-input');
+  assert.equal(chatAfterReject?.value, 'Evil; color: red', 'rejected font input must stay editable');
+  assert.equal(doc.activeElement?.getAttribute?.('data-font-key'), 'chatFontFamily', 'focus must land on visible input, never hidden clear button');
+  assert.equal(doc.activeElement?.hidden, false);
 
-  // Render with saved codeFontFamily, then Clear sends ''
+  // Restore ok mock handler for Clear & Enter tests
+  mockSaveHandler = async (url, { body }) => {
+    const parsed = JSON.parse(body || '{}');
+    savedCalls.push([parsed.key, parsed.value]);
+    return {
+      json: async () => ({
+        ok: true,
+        config: { ...api.getCurrentConfig(), [parsed.key]: parsed.value },
+      }),
+    };
+  };
+
+  // Nit-2: deleting all text inside a saved font hides Clear while keeping Apply enabled
+  const codeRow2 = sections.querySelector('[data-row-key="codeFontFamily"]');
+  const codeInput2 = codeRow2.querySelector('input.font-family-input');
+  const codeClear2 = codeRow2.querySelector('button.font-clear-btn');
+  const codeApply2 = codeRow2.querySelector('button.font-apply-btn');
+  assert.equal(codeClear2.hidden, false, 'Clear visible when input has text');
+  codeInput2.value = '';
+  codeInput2.dispatch('input');
+  assert.equal(codeClear2.hidden, true, 'Clear hides when input is emptied');
+  assert.equal(codeApply2.disabled, false, 'Apply stays enabled to save empty clear');
+
+  // Nit-1: resetStudioUiPreferences clears fontDrafts
+  api.resetStudioUiPreferences();
+  assert.deepEqual(Object.keys(api.getFontDrafts()), [], 'resetStudioUiPreferences clears fontDrafts');
+
+  // Render with saved codeFontFamily, then Clear sends '' and restores focus to input
   api.setCurrentConfig({ ...cdp.DEFAULT_CONFIG, language: 'en', chatFontFamily: 'LXGW WenKai', codeFontFamily: 'Maple Mono NF CN' });
   api.renderForm(api.getCurrentConfig(), { force: true });
   const codeClear = sections.querySelector('[data-row-key="codeFontFamily"]')?.querySelector('button.font-clear-btn');
   assert.equal(codeClear.hidden, false, 'Clear visible when saved font is non-empty');
+  codeClear.focus();
   codeClear.dispatch('click');
+  await api.flushSaveQueue();
   assert.deepEqual(Array.from(savedCalls.pop()), ['codeFontFamily', '']);
+  assert.equal(doc.activeElement?.getAttribute?.('data-font-key'), 'codeFontFamily', 'focus restores to input after Clear');
 
   // Backend applyConfigUpdate & resetStudioConfig round-trip on temp config file
   const tmpDir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'agy-cs-fonts-')));

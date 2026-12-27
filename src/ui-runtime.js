@@ -254,11 +254,38 @@
     // Child settings (ripple, placeholder, page translation, translation depth, effort accent, HUD children under
     // usageStatsEnabled, compact preset/text and pinned IDs) have no independent renderer lifecycle when their parent
     // toggle is off. Schema/launcher/channel/polling settings alone likewise need no renderer hooks.
+    const hasValidFont = (raw) => {
+      if (typeof raw !== 'string') return false;
+      if (/[\x00-\x1f\x7f]/.test(raw)) return false;
+      const trimmed = raw.trim();
+      if (!trimmed || trimmed.length > 120) return false;
+      const parts = trimmed.split(',');
+      if (parts.length > 5) return false;
+      for (let i = 0; i < parts.length; i += 1) {
+        let seg = parts[i].trim();
+        if (
+          seg.length >= 2 &&
+          ((seg[0] === '"' && seg[seg.length - 1] === '"') ||
+            (seg[0] === "'" && seg[seg.length - 1] === "'"))
+        ) {
+          seg = seg.slice(1, -1).trim();
+        }
+        seg = seg.replace(/ {2,}/g, ' ');
+        if (
+          !seg ||
+          !/^[\p{L}\p{M}0-9 ._+-]+$/u.test(seg) ||
+          !/[\p{L}0-9]/u.test(seg) ||
+          /^(?:inherit|initial|unset|revert|revert-layer|default|none|normal)$/i.test(seg)
+        ) {
+          return false;
+        }
+      }
+      return true;
+    };
     return cfg.language === 'en' && cfg.palette === 'host' && cfg.homeLayout === 'off' &&
       cfg.stepTimelineStyle === 'off' && cfg.mascot === 'off' && cfg.logoInk === 'host' &&
       cfg.pinRightPane === 'off' && cfg.effortSliderStyle === 'off' &&
-      !(typeof cfg.chatFontFamily === 'string' && cfg.chatFontFamily.trim()) &&
-      !(typeof cfg.codeFontFamily === 'string' && cfg.codeFontFamily.trim()) &&
+      !hasValidFont(cfg.chatFontFamily) && !hasValidFont(cfg.codeFontFamily) &&
       cfg.compactChatLayout !== true && cfg.windowUnreadBadge !== true &&
       cfg.sidebarPolish !== true && cfg.sidebarEmptyCollapse !== true &&
       cfg.sidebarExtensionsSection !== true && cfg.smartRenameMenu !== true &&

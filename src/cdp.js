@@ -345,14 +345,22 @@ const FONT_FAMILY_HAS_ALNUM_RE = /[\p{L}0-9]/u;
 function parseFontFamilySegments(raw) {
   if (typeof raw !== 'string') return null;
   if (raw === '') return [];
-  if (raw.length > FONT_FAMILY_MAX_LENGTH || /[\x00-\x1f\x7f]/.test(raw)) return null;
+  if (/[\x00-\x1f\x7f]/.test(raw)) return null;
   const trimmed = raw.trim();
-  if (!trimmed) return null;
+  if (!trimmed || trimmed.length > FONT_FAMILY_MAX_LENGTH) return null;
   const parts = trimmed.split(',');
   if (parts.length > FONT_FAMILY_MAX_SEGMENTS) return null;
   const out = [];
   for (const part of parts) {
-    const seg = part.trim().replace(/ {2,}/g, ' ');
+    let seg = part.trim();
+    if (
+      seg.length >= 2 &&
+      ((seg[0] === '"' && seg[seg.length - 1] === '"') ||
+        (seg[0] === "'" && seg[seg.length - 1] === "'"))
+    ) {
+      seg = seg.slice(1, -1).trim();
+    }
+    seg = seg.replace(/ {2,}/g, ' ');
     if (
       !seg ||
       !FONT_FAMILY_SEGMENT_RE.test(seg) ||
