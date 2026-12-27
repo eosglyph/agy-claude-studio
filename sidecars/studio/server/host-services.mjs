@@ -1,4 +1,9 @@
+import { execFile } from 'node:child_process';
+import { readdir } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { extname, join } from 'node:path';
 import lifecycle from '../../../src/lifecycle.js';
+import { cdp } from './shared.mjs';
 
 const INDEX_TTL_MS = 3000;
 const DETAIL_TTL_MS = 30_000;
@@ -162,4 +167,253 @@ function callConversationService(method, body, options) {
   return callHost(CONVERSATIONS, method, body, options);
 }
 
-export { callConversationService, callLanguageServer, createHostReadCache, snapshotHostEnv, summaryCachePolicy };
+const SYSTEM_FONTS_TIMEOUT_MS = 4000;
+const SYSTEM_FONTS_MAX_BUFFER = 2 * 1024 * 1024;
+const SYSTEM_FONTS_MAX_COUNT = 2000;
+const FONT_FILE_EXTS = new Set(['.ttf', '.otf', '.ttc', '.dfont', '.woff2']);
+
+const WIN_DOTNET_FONTS_PS =
+  '[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; ' +
+  'Add-Type -AssemblyName System.Drawing; ' +
+  '$fc=New-Object System.Drawing.Text.InstalledFontCollection; ' +
+  'foreach($f in $fc.Families){ $f.Name; $en=$f.GetName(1033); if($en -and $en -ne $f.Name){ $en } }';
+
+const WIN_REGISTRY_FONTS_PS =
+  '[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; ' +
+  "foreach($p in 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts','HKCU:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts'){ " +
+  "if(Test-Path $p){ (Get-ItemProperty $p).PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' } | ForEach-Object { $_.Name } } }";
+
+function execFileText(file, args, { execFileFn = execFile, timeoutMs = SYSTEM_FONTS_TIMEOUT_MS } = {}) {
+  return new Promise((resolve, reject) => {
+    try {
+      execFileFn(
+        file,
+        args,
+        {
+          encoding: 'utf8',
+          timeout: timeoutMs,
+          maxBuffer: SYSTEM_FONTS_MAX_BUFFER,
+          windowsHide: true,
+        },
+        (err, stdout) => {
+          if (err) reject(err);
+          else resolve(String(stdout || ''));
+        }
+      );
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
+function parseFcListFamilies(stdout) {
+  const out = [];
+  for (const rawLine of String(stdout || '').split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    for (const part of line.split(',')) {
+      const cleaned = part.replace(/\\,/g, ',').trim();
+      if (cleaned) out.push(cleaned);
+    }
+  }
+  return out;
+}
+
+function parseWindowsRegistryFontNames(stdout) {
+  const out = [];
+  for (const rawLine of String(stdout || '').split(/\r?\n/)) {
+    let line = rawLine.trim();
+    if (!line) continue;
+    line = line.replace(/\s*\((?:TrueType|OpenType|All res|VGA res|8514a res|Type 1)\)\s*$/i, '').trim();
+    if (!line) continue;
+    for (const part of line.split(/\s+&\s+/)) {
+      const cleaned = part
+        .replace(/\s+(?:Regular|Bold|Italic|Bold Italic|Light|Medium|SemiBold|Semibold|ExtraLight|ExtraBold|Black|Thin|Heavy|Oblique)$/i, '')
+        .trim();
+      if (cleaned) out.push(cleaned);
+    }
+  }
+  return out;
+}
+
+function extractFontNamesFromFilenames(fileNames) {
+  const out = [];
+  if (!Array.isArray(fileNames)) return out;
+  for (const rawName of fileNames) {
+    const name = String(rawName || '').trim();
+    if (!name) continue;
+    const ext = extname(name).toLowerCase();
+    if (!FONT_FILE_EXTS.has(ext)) continue;
+    let stem = name.slice(0, name.length - ext.length).trim();
+    stem = stem
+      .replace(/[-_](?:Regular|BoldItalic|BoldOblique|SemiBoldItalic|ExtraBoldItalic|ExtraLightItalic|LightItalic|MediumItalic|ThinItalic|BlackItalic|HeavyItalic|Bold|Italic|Oblique|Medium|Light|SemiBold|Semibold|ExtraLight|ExtraBold|Thin|Black|Heavy|Book|Roman|Display|Text|UI)$/i, '')
+      .replace(/[_]+/g, ' ')
+      .replace(/([a-z])([A-Z])/g, '$1 $2')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+    if (stem) out.push(stem);
+  }
+  return out;
+}
+
+function normalizeSystemFontList(rawCandidates) {
+  const seen = new Set();
+  const out = [];
+  if (!Array.isArray(rawCandidates)) return out;
+  for (const item of rawCandidates) {
+    const raw = typeof item === 'string' ? item.trim() : '';
+    if (!raw) continue;
+    for (const piece of raw.split(',')) {
+      const clean = cdp.sanitizeFontFamily(piece);
+      if (!clean || clean.includes(',')) continue;
+      const key = clean.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(clean);
+      if (out.length >= SYSTEM_FONTS_MAX_COUNT) break;
+    }
+    if (out.length >= SYSTEM_FONTS_MAX_COUNT) break;
+  }
+  out.sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }));
+  return out;
+}
+
+async function enumerateSystemFontsRaw({
+  platform = process.platform,
+  execFileFn = execFile,
+  readdirFn = readdir,
+  homeDir = homedir(),
+  timeoutMs = SYSTEM_FONTS_TIMEOUT_MS,
+} = {}) {
+  if (platform === 'win32') {
+    try {
+      const stdout = await execFileText(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-Command', WIN_DOTNET_FONTS_PS],
+        { execFileFn, timeoutMs }
+      );
+      const fonts = normalizeSystemFontList(String(stdout || '').split(/\r?\n/));
+      if (fonts.length > 0) return { fonts, unavailable: false };
+    } catch {}
+    try {
+      const stdout = await execFileText(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-Command', WIN_REGISTRY_FONTS_PS],
+        { execFileFn, timeoutMs }
+      );
+      const fonts = normalizeSystemFontList(parseWindowsRegistryFontNames(stdout));
+      if (fonts.length > 0) return { fonts, unavailable: false };
+    } catch {}
+    return { fonts: [], unavailable: true };
+  }
+
+  if (platform === 'darwin') {
+    try {
+      const stdout = await execFileText('fc-list', [':', 'family'], { execFileFn, timeoutMs });
+      const fonts = normalizeSystemFontList(parseFcListFamilies(stdout));
+      if (fonts.length > 0) return { fonts, unavailable: false };
+    } catch {}
+    const dirs = ['/System/Library/Fonts', '/Library/Fonts'];
+    if (homeDir) dirs.push(join(homeDir, 'Library', 'Fonts'));
+    const collected = [];
+    let anyReadable = false;
+    for (const dir of dirs) {
+      try {
+        const entries = await readdirFn(dir);
+        anyReadable = true;
+        collected.push(...extractFontNamesFromFilenames(entries));
+      } catch {}
+    }
+    const fonts = normalizeSystemFontList(collected);
+    return { fonts, unavailable: !anyReadable && fonts.length === 0 };
+  }
+
+  try {
+    const stdout = await execFileText('fc-list', [':', 'family'], { execFileFn, timeoutMs });
+    const fonts = normalizeSystemFontList(parseFcListFamilies(stdout));
+    return { fonts, unavailable: fonts.length === 0 };
+  } catch {
+    return { fonts: [], unavailable: true };
+  }
+}
+
+const defaultSystemFontsCache = {
+  fonts: null,
+  unavailable: false,
+  pending: null,
+};
+
+function clearSystemFontsCache() {
+  defaultSystemFontsCache.fonts = null;
+  defaultSystemFontsCache.unavailable = false;
+  defaultSystemFontsCache.pending = null;
+}
+
+async function listSystemFontsApi({
+  refresh = false,
+  platform = process.platform,
+  execFileFn = execFile,
+  readdirFn = readdir,
+  homeDir = homedir(),
+  timeoutMs = SYSTEM_FONTS_TIMEOUT_MS,
+  cache = null,
+} = {}) {
+  const isDefaultRuntime =
+    !cache &&
+    platform === process.platform &&
+    execFileFn === execFile &&
+    readdirFn === readdir;
+  const store = cache || (isDefaultRuntime ? defaultSystemFontsCache : null);
+
+  if (store && !refresh && Array.isArray(store.fonts)) {
+    return { ok: true, fonts: store.fonts, cached: true, unavailable: store.unavailable };
+  }
+  if (store && store.pending) {
+    return store.pending;
+  }
+
+  const run = (async () => {
+    try {
+      const res = await enumerateSystemFontsRaw({ platform, execFileFn, readdirFn, homeDir, timeoutMs });
+      const result = {
+        ok: true,
+        fonts: Array.isArray(res?.fonts) ? res.fonts : [],
+        cached: false,
+        unavailable: Boolean(res?.unavailable),
+      };
+      if (store) {
+        store.fonts = result.fonts;
+        store.unavailable = result.unavailable;
+      }
+      return result;
+    } catch {
+      const fallback = { ok: true, fonts: [], cached: false, unavailable: true };
+      if (store) {
+        store.fonts = [];
+        store.unavailable = true;
+      }
+      return fallback;
+    } finally {
+      if (store && store.pending === run) {
+        store.pending = null;
+      }
+    }
+  })();
+
+  if (store) store.pending = run;
+  return run;
+}
+
+export {
+  callConversationService,
+  callLanguageServer,
+  clearSystemFontsCache,
+  createHostReadCache,
+  extractFontNamesFromFilenames,
+  listSystemFontsApi,
+  normalizeSystemFontList,
+  parseFcListFamilies,
+  parseWindowsRegistryFontNames,
+  snapshotHostEnv,
+  summaryCachePolicy,
+};

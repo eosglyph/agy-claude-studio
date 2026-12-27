@@ -51,6 +51,7 @@ import {
 } from './server/smart-rename.mjs';
 import { readStudioHtml, createStudioHtmlSnapshot } from './server/html-bundle.mjs';
 import { createUpgradeState } from './server/upgrade-state.mjs';
+import { listSystemFontsApi } from './server/host-services.mjs';
 
 const NO_STORE_HEADERS = { 'Cache-Control': 'no-store, no-cache, must-revalidate', 'Referrer-Policy': 'no-referrer' };
 
@@ -117,6 +118,7 @@ function registerStudioApis(app, ResponseClass = globalThis.Response, options = 
   // The host SDK passes only data to callbacks and skips its UI-token check on GET.
   const api = (route, handler) => app.api(route, handler, 'POST');
   api('/api/status', async () => getStudioStatus({ upgradeState: upgradeState.getState() }));
+  api('/api/system-fonts', async (data) => listSystemFontsApi({ refresh: Boolean(data?.refresh) }));
   api('/api/config', guardWrite(async (data) => applyConfigUpdate(data, {
     canCommit,
     getGuardError: () => upgradeState.getGuardError(),
@@ -483,4 +485,12 @@ export {
   openInspectorFileApi,
   performEnvironmentActionApi,
 } from './server/workspace-inspector.mjs';
+export {
+  listSystemFontsApi,
+  normalizeSystemFontList,
+  parseFcListFamilies,
+  parseWindowsRegistryFontNames,
+  extractFontNamesFromFilenames,
+  clearSystemFontsCache,
+} from './server/host-services.mjs';
 export { registerStudioPage, registerStudioApis, startStudioSidecar };

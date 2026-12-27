@@ -7,6 +7,14 @@ import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { readStudioHtml } from '../sidecars/studio/server/html-bundle.mjs';
 import { applyConfigUpdate, resetStudioConfig } from '../sidecars/studio/server/studio-status.mjs';
+import {
+  listSystemFontsApi,
+  normalizeSystemFontList,
+  parseFcListFamilies,
+  parseWindowsRegistryFontNames,
+  extractFontNamesFromFilenames,
+  registerStudioApis,
+} from '../sidecars/studio/main.mjs';
 
 const require = createRequire(import.meta.url);
 const cdp = require('../src/cdp.js');
@@ -455,8 +463,15 @@ function createStudioDomSandbox() {
     getElementById: (id) => elementsById.get(id) || null,
     querySelector: (sel) => docEl.querySelector(sel),
     querySelectorAll: (sel) => docEl.querySelectorAll(sel),
-    addEventListener() {},
+    _listeners: new Map(),
+    addEventListener(ev, fn) {
+      if (!this._listeners.has(ev)) this._listeners.set(ev, []);
+      this._listeners.get(ev).push(fn);
+    },
     removeEventListener() {},
+    dispatch(ev, payload = {}) {
+      for (const fn of this._listeners.get(ev) || []) fn({ type: ev, ...payload });
+    },
   };
 
   const sandbox = {
@@ -837,7 +852,9 @@ test('Studio UI renders custom font controls in all 5 locales and supports Apply
   const chatInputAfterPoll = sections.querySelector('[data-row-key="chatFontFamily"]')?.querySelector('input.font-family-input');
   assert.equal(chatInputAfterPoll?.value, '  LXGW WenKai  ');
 
-  // Escape reverts unsaved draft
+  // First Escape closes dropdown keeping draft; second Escape reverts unsaved draft
+  chatInput.dispatch('keydown', { key: 'Escape' });
+  assert.equal(chatInput.value, '  LXGW WenKai  ');
   chatInput.dispatch('keydown', { key: 'Escape' });
   assert.equal(chatInput.value, '');
   assert.equal(chatApply.disabled, true);
@@ -956,4 +973,260 @@ test('Studio UI renders custom font controls in all 5 locales and supports Apply
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('Sidecar /api/system-fonts enumerates lazily, caches, deduplicates, sanitizes, and falls back cross-platform', async () => {
+  // Route must be registered as authenticated POST
+  const routes = new Map();
+  registerStudioApis({ api(route, handler, method) { routes.set(route, { handler, method }); } });
+  assert.equal(routes.get('/api/system-fonts')?.method, 'POST');
+
+  // Parsers & sanitizer
+  assert.deepEqual(
+    parseFcListFamilies('PingFang SC,苹方-简\nMaple Mono NF CN\n'),
+    ['PingFang SC', '苹方-简', 'Maple Mono NF CN'],
+  );
+  assert.deepEqual(
+    parseWindowsRegistryFontNames('Microsoft YaHei & Microsoft YaHei UI (TrueType)\nCascadia Code Regular (TrueType)\n'),
+    ['Microsoft YaHei', 'Microsoft YaHei UI', 'Cascadia Code'],
+  );
+  assert.deepEqual(
+    extractFontNamesFromFilenames(['MapleMono-Regular.ttf', 'JetBrainsMono-Bold.otf', 'README.txt', 'SFProText-Medium.ttc']),
+    ['Maple Mono', 'Jet Brains Mono', 'SFPro Text'],
+  );
+  assert.deepEqual(
+    normalizeSystemFontList([
+      'Maple Mono NF CN',
+      'maple mono nf cn',
+      'Evil; color: red',
+      'url(https://evil.example/x.woff2)',
+      'inherit',
+      '微软雅黑',
+      'Arial',
+    ]),
+    ['Arial', 'Maple Mono NF CN', '微软雅黑'],
+  );
+
+  // Windows: primary .NET succeeds, deduplicates concurrent requests, caches, and supports refresh
+  let winCalls = 0;
+  const winCache = { fonts: null, unavailable: false, pending: null };
+  const winExec = (file, args, opts, cb) => {
+    winCalls += 1;
+    assert.equal(file, 'powershell.exe');
+    assert.equal(opts.windowsHide, true);
+    setTimeout(() => cb(null, 'Maple Mono NF CN\n微软雅黑\nEvil; color: red\nArial\n'), 10);
+  };
+  const [w1, w2] = await Promise.all([
+    listSystemFontsApi({ platform: 'win32', execFileFn: winExec, cache: winCache }),
+    listSystemFontsApi({ platform: 'win32', execFileFn: winExec, cache: winCache }),
+  ]);
+  assert.equal(winCalls, 1, 'concurrent calls must share one enumeration');
+  assert.deepEqual(w1.fonts, ['Arial', 'Maple Mono NF CN', '微软雅黑']);
+  assert.equal(w1.unavailable, false);
+  assert.equal(w2.fonts.length, 3);
+  const w3 = await listSystemFontsApi({ platform: 'win32', execFileFn: winExec, cache: winCache });
+  assert.equal(winCalls, 1, 'cached call must not re-run PowerShell');
+  assert.equal(w3.cached, true);
+  const w4 = await listSystemFontsApi({ refresh: true, platform: 'win32', execFileFn: winExec, cache: winCache });
+  assert.equal(winCalls, 2, 'refresh: true must re-enumerate');
+  assert.equal(w4.cached, false);
+
+  // Windows: .NET fails -> falls back to registry keys cleanly
+  let winFallbackAttempt = 0;
+  const winFallbackExec = (_file, _args, _opts, cb) => {
+    winFallbackAttempt += 1;
+    if (winFallbackAttempt === 1) cb(new Error('no System.Drawing'));
+    else cb(null, 'Consolas Bold (TrueType)\nMicrosoft YaHei & Microsoft YaHei UI (TrueType)\n');
+  };
+  const wf = await listSystemFontsApi({ platform: 'win32', execFileFn: winFallbackExec, cache: { fonts: null, unavailable: false, pending: null } });
+  assert.equal(wf.ok, true);
+  assert.equal(wf.unavailable, false);
+  assert.deepEqual(wf.fonts, ['Consolas', 'Microsoft YaHei', 'Microsoft YaHei UI']);
+
+  // macOS: fc-list fails -> falls back to readdir-only filenames
+  const macRes = await listSystemFontsApi({
+    platform: 'darwin',
+    execFileFn: (_f, _a, _o, cb) => cb(new Error('ENOENT')),
+    readdirFn: async (dir) => (dir === '/Library/Fonts' ? ['MapleMono-Regular.ttf', 'notes.md'] : []),
+    homeDir: '/Users/tester',
+    cache: { fonts: null, unavailable: false, pending: null },
+  });
+  assert.equal(macRes.ok, true);
+  assert.equal(macRes.unavailable, false);
+  assert.deepEqual(macRes.fonts, ['Maple Mono']);
+
+  // Linux: fc-list fails -> degrades gracefully without throwing
+  const linuxFail = await listSystemFontsApi({
+    platform: 'linux',
+    execFileFn: (_f, _a, _o, cb) => cb(new Error('ENOENT')),
+    cache: { fonts: null, unavailable: false, pending: null },
+  });
+  assert.deepEqual(linuxFail, { ok: true, fonts: [], cached: false, unavailable: true });
+});
+
+test('Studio font combobox fetches lazily, fuzzy-matches comma stacks, ranks monospace for code, navigates by keyboard, and shows gentle hints', async () => {
+  const html = readStudioHtml('claude');
+  const scriptMatches = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)];
+  const studioJs = scriptMatches[scriptMatches.length - 1][1];
+  const { sandbox, doc, sections } = createStudioDomSandbox();
+
+  const mockInstalledFonts = [
+    'Arial',
+    'Cascadia Code',
+    'Consolas',
+    'Georgia',
+    'LXGW WenKai',
+    'Maple Mono NF CN',
+    'Microsoft YaHei',
+    'PingFang SC',
+    '微软雅黑',
+  ];
+  let systemFontFetches = 0;
+  let fontsUnavailable = false;
+  const savedCalls = [];
+
+  const cutIdx = studioJs.indexOf('    async function refreshStatus() {');
+  const evalCode = `
+    ${studioJs.slice(0, cutIdx)}
+    window.sidecar = { fetch: (url, opts) => globalThis.__mockFetch(url, opts) };
+    function isSettingsGroupCollapsed(id) { return id !== 'appearance'; }
+    function renderNotifySection() {}
+    function renderSettingsRail() {}
+    function renderStaticChrome() {}
+    function syncHostThemeAttr() {}
+    function requestHostThemeFromParent() {}
+    function setActiveTab() {}
+    function syncSettingsAccordionDom() {}
+    globalThis.__studioApi = {
+      TEXTS,
+      renderForm,
+      resetStudioUiPreferences,
+      rankAndFilterSystemFonts,
+      evaluateFontMatchStatus,
+      replaceTrailingFontSegment,
+      getCurrentConfig: () => currentConfig,
+      setCurrentConfig: (c) => { currentConfig = c; },
+      getSystemFontsState: () => systemFontsState,
+      flushSaveQueue: () => configSaveQueue,
+    };
+  `;
+  sandbox.__mockFetch = async (url, { body } = {}) => {
+    if (url === '/api/system-fonts') {
+      systemFontFetches += 1;
+      return {
+        json: async () => (fontsUnavailable
+          ? { ok: true, fonts: [], unavailable: true }
+          : { ok: true, fonts: mockInstalledFonts, unavailable: false }),
+      };
+    }
+    const parsed = JSON.parse(body || '{}');
+    savedCalls.push([parsed.key, parsed.value]);
+    return {
+      json: async () => ({
+        ok: true,
+        config: { ...api.getCurrentConfig(), [parsed.key]: parsed.value },
+      }),
+    };
+  };
+  vm.runInNewContext(evalCode, sandbox);
+  const api = sandbox.__studioApi;
+
+  // All 5 locales define complete combobox & match-hint copy
+  for (const lang of ['zh-CN', 'zh-TW', 'yue', 'en', 'ja']) {
+    const fi = api.TEXTS[lang].fontInput;
+    for (const k of ['toggleList', 'hostDefault', 'loading', 'unavailable', 'noMatch', 'statusExact', 'statusUnmatched']) {
+      assert.ok(typeof fi[k] === 'string' && fi[k].length > 0, `${lang}.fontInput.${k}`);
+    }
+    assert.equal(typeof fi.statusSuggestion, 'function', `${lang}.fontInput.statusSuggestion`);
+    assert.ok(fi.statusSuggestion('Maple Mono NF CN').includes('Maple Mono NF CN'));
+  }
+
+  // Pure helper assertions: multi-token fuzzy match, monospace ranking, comma stack, and hints
+  assert.deepEqual(Array.from(api.rankAndFilterSystemFonts(mockInstalledFonts, 'maple nf')), ['Maple Mono NF CN']);
+  const codeRanked = Array.from(api.rankAndFilterSystemFonts(mockInstalledFonts, '', { preferMonospace: true }));
+  assert.ok(
+    ['Cascadia Code', 'Consolas', 'Maple Mono NF CN'].includes(codeRanked[0]),
+    `monospace font must rank first for codeFontFamily (got ${codeRanked[0]})`,
+  );
+  assert.equal(api.replaceTrailingFontSegment("'Maple Mono NF CN', 微软", '微软雅黑'), "'Maple Mono NF CN', 微软雅黑");
+  assert.equal(api.evaluateFontMatchStatus('maple mono nf cn', mockInstalledFonts).kind, 'exact');
+  const sug = api.evaluateFontMatchStatus('maple mono', mockInstalledFonts, { preferMonospace: true });
+  assert.equal(sug.kind, 'suggestion');
+  assert.equal(sug.suggestion, 'Maple Mono NF CN');
+  const stackSug = api.evaluateFontMatchStatus('PingFang SC, maple mono', mockInstalledFonts);
+  assert.equal(stackSug.kind, 'suggestion');
+  assert.equal(stackSug.applyValue, 'PingFang SC, Maple Mono NF CN');
+  assert.equal(api.evaluateFontMatchStatus('UnknownFontXYZ', mockInstalledFonts).kind, 'unmatched');
+
+  // Initial render does NOT fetch /api/system-fonts (zero startup cost)
+  api.setCurrentConfig({ ...cdp.DEFAULT_CONFIG, language: 'zh-CN', chatFontFamily: '', codeFontFamily: '' });
+  api.renderForm(api.getCurrentConfig(), { force: true });
+  assert.equal(systemFontFetches, 0, 'must not fetch system fonts before focus/open');
+
+  // Focus opens dropdown & fetches once; subsequent focus reuses client cache
+  const codeRow = sections.querySelector('[data-row-key="codeFontFamily"]');
+  const codeInput = codeRow.querySelector('input.font-family-input');
+  const codeDropdown = codeRow.querySelector('.font-dropdown');
+  const codeHint = codeRow.querySelector('.font-match-hint');
+  codeInput.dispatch('focus');
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(systemFontFetches, 1, 'first focus fetches /api/system-fonts once');
+  assert.equal(codeDropdown.hidden, false);
+
+  // Background polling renderForm must NOT close open dropdown
+  api.renderForm({ ...cdp.DEFAULT_CONFIG, language: 'zh-CN', chatFontFamily: '', codeFontFamily: '' });
+  assert.equal(codeDropdown.hidden, false, 'polling must not close open dropdown');
+
+  // Monospace fonts appear right after top host-default option, with safe preview fontFamily
+  const opts = codeDropdown.querySelectorAll('button.font-option-btn');
+  assert.equal(opts[0].getAttribute('data-font-option'), '', 'first option is host default reset');
+  assert.ok(['Cascadia Code', 'Consolas', 'Maple Mono NF CN'].includes(opts[1].getAttribute('data-font-option')));
+  assert.match(opts[1].querySelector('.font-option-name').style.fontFamily, /^"[^"]+", /);
+
+  // Live comma-stack fuzzy filtering + keyboard ArrowDown + Enter selection replaces ONLY trailing segment
+  codeInput.value = 'Maple Mono NF CN, 微软';
+  codeInput.dispatch('input');
+  const filteredOpts = codeDropdown.querySelectorAll('button.font-option-btn');
+  assert.equal(filteredOpts.length, 2, 'host default + 微软雅黑');
+  assert.equal(filteredOpts[1].getAttribute('data-font-option'), '微软雅黑');
+  codeInput.dispatch('keydown', { key: 'ArrowDown' }); // index 0 (host default)
+  codeInput.dispatch('keydown', { key: 'ArrowDown' }); // index 1 (微软雅黑)
+  assert.equal(filteredOpts[1].classList.contains('is-active'), true);
+  codeInput.dispatch('keydown', { key: 'Enter' });
+  await api.flushSaveQueue();
+  assert.deepEqual(Array.from(savedCalls.pop()), ['codeFontFamily', 'Maple Mono NF CN, 微软雅黑']);
+
+  // Clickable suggestion hint adopts & saves in one click
+  const chatRow = sections.querySelector('[data-row-key="chatFontFamily"]');
+  const chatInput = chatRow.querySelector('input.font-family-input');
+  const chatHint = chatRow.querySelector('.font-match-hint');
+  chatInput.value = 'maple mono';
+  chatInput.dispatch('input');
+  const sugBtn = chatHint.querySelector('button.font-suggest-btn');
+  assert.ok(sugBtn, 'close match must render clickable suggestion');
+  sugBtn.dispatch('click');
+  await api.flushSaveQueue();
+  assert.deepEqual(Array.from(savedCalls.pop()), ['chatFontFamily', 'Maple Mono NF CN']);
+
+  // Unmatched font shows gentle non-blocking hint and still allows manual Apply
+  const chatRow2 = sections.querySelector('[data-row-key="chatFontFamily"]');
+  const chatInput2 = chatRow2.querySelector('input.font-family-input');
+  const chatApply2 = chatRow2.querySelector('button.font-apply-btn');
+  const chatHint2 = chatRow2.querySelector('.font-match-hint');
+  chatInput2.value = 'MyUnlistedLocalFont';
+  chatInput2.dispatch('input');
+  assert.equal(chatHint2.classList.contains('is-unmatched'), true);
+  assert.equal(chatApply2.disabled, false, 'unmatched font must never block Apply');
+
+  // Escape closes open dropdown first without wiping user draft; click-outside also closes
+  assert.equal(api.getSystemFontsState().openKey, 'chatFontFamily');
+  chatInput2.dispatch('keydown', { key: 'Escape' });
+  assert.equal(api.getSystemFontsState().openKey, '');
+  assert.equal(chatInput2.value, 'MyUnlistedLocalFont', 'first Escape closes dropdown without erasing draft');
+  chatInput2.dispatch('focus');
+  assert.equal(api.getSystemFontsState().openKey, 'chatFontFamily');
+  doc.dispatch('mousedown', { target: doc.body });
+  assert.equal(api.getSystemFontsState().openKey, '', 'click outside closes dropdown');
+  assert.equal(systemFontFetches, 1, 'cached client font list must not re-fetch');
+  assert.ok(codeHint);
 });

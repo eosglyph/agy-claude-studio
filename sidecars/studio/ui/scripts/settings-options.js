@@ -236,6 +236,15 @@
     let compactDraftDirty = false;
     let compactDraftValue = null;
     let fontDrafts = {};
+    const systemFontsState = {
+      status: 'idle',
+      fonts: [],
+      promise: null,
+      openKey: '',
+      activeIndex: -1,
+    };
+    const fontRowUpdaters = new Map();
+    let fontOutsideClickBound = false;
     let sidebarGlassDragging = false;
     let sidebarGlassDraftOpacity = null;
     let i18nPacksExpanded = false;

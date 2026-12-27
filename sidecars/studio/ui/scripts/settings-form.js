@@ -701,6 +701,193 @@
       return box;
     }
 
+    const STUDIO_FONT_GENERIC_SET = new Set([
+      'serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'system-ui',
+      'ui-serif', 'ui-sans-serif', 'ui-monospace', 'ui-rounded', 'math', 'emoji', 'fangsong',
+    ]);
+    const STUDIO_MONOSPACE_FONT_RE = /(?:^|[\s_-])(?:mono|code|consolas|cascadia|fira|jetbrains|maple|sarasa|iosevka|menlo|monaco|hack|meslo|nerd|nf|inconsolata|courier|victor|fantasque|monaspace|0xproto|lilex|agave|berkeley|dank|operator|commit|martian|sf mono|ibm plex|source code|lucida console|dejavu sans mono|liberation mono|droid sans mono|ubuntu mono|roboto mono)(?:$|[\s_-])/i;
+
+    function isMonospaceFontName(name) {
+      return STUDIO_MONOSPACE_FONT_RE.test(String(name || ''));
+    }
+
+    function unwrapFontQuotes(seg) {
+      const s = String(seg || '').trim();
+      if (s.length >= 2 && ((s[0] === '"' && s[s.length - 1] === '"') || (s[0] === "'" && s[s.length - 1] === "'"))) {
+        return s.slice(1, -1).trim();
+      }
+      return s;
+    }
+
+    function parseTrailingFontSegment(raw) {
+      const text = String(raw || '');
+      const lastComma = text.lastIndexOf(',');
+      if (lastComma < 0) {
+        return { prefix: '', query: unwrapFontQuotes(text) };
+      }
+      return {
+        prefix: text.slice(0, lastComma + 1),
+        query: unwrapFontQuotes(text.slice(lastComma + 1)),
+      };
+    }
+
+    function replaceTrailingFontSegment(raw, picked) {
+      const text = String(raw || '');
+      const lastComma = text.lastIndexOf(',');
+      if (lastComma < 0) return String(picked || '');
+      const prefix = text.slice(0, lastComma + 1).replace(/\s*$/, '');
+      return `${prefix} ${String(picked || '')}`.trim();
+    }
+
+    function rankAndFilterSystemFonts(fonts, query, { preferMonospace = false, limit = 60 } = {}) {
+      if (!Array.isArray(fonts) || fonts.length === 0) return [];
+      const q = String(query || '').trim().toLowerCase();
+      const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+      const scored = [];
+      for (let i = 0; i < fonts.length; i += 1) {
+        const name = String(fonts[i] || '');
+        if (!name) continue;
+        const lower = name.toLowerCase();
+        let score = 0;
+        if (tokens.length > 0) {
+          let allMatch = true;
+          let boundaryHits = 0;
+          for (let j = 0; j < tokens.length; j += 1) {
+            const tok = tokens[j];
+            const idx = lower.indexOf(tok);
+            if (idx < 0) {
+              allMatch = false;
+              break;
+            }
+            if (idx === 0 || /[\s._+-]/.test(lower[idx - 1])) boundaryHits += 1;
+          }
+          if (!allMatch) continue;
+          if (lower === q) score += 1000;
+          else if (lower.startsWith(q)) score += 500;
+          else if (lower.includes(q)) score += 300;
+          else score += 80 + boundaryHits * 40;
+        }
+        if (preferMonospace && isMonospaceFontName(name)) {
+          score += 200;
+        }
+        scored.push({ name, score });
+      }
+      scored.sort((a, b) => (
+        b.score - a.score ||
+        a.name.length - b.name.length ||
+        a.name.localeCompare(b.name, 'en', { sensitivity: 'base' })
+      ));
+      return scored.slice(0, limit).map((item) => item.name);
+    }
+
+    function evaluateFontMatchStatus(raw, fonts, { preferMonospace = false } = {}) {
+      const text = String(raw || '').trim();
+      if (!text || !Array.isArray(fonts) || fonts.length === 0) return null;
+      const rawParts = text.split(',');
+      const exactMap = new Map();
+      const compactMap = new Map();
+      for (const f of fonts) {
+        const lower = String(f).toLowerCase();
+        if (!exactMap.has(lower)) exactMap.set(lower, f);
+        const compact = lower.replace(/[\s._+-]+/g, '');
+        if (compact && !compactMap.has(compact)) compactMap.set(compact, f);
+      }
+
+      for (let i = 0; i < rawParts.length; i += 1) {
+        const seg = unwrapFontQuotes(rawParts[i]).replace(/ {2,}/g, ' ');
+        if (!seg) continue;
+        const lower = seg.toLowerCase();
+        if (STUDIO_FONT_GENERIC_SET.has(lower)) continue;
+        if (exactMap.has(lower)) continue;
+
+        let suggestion = rankAndFilterSystemFonts(fonts, seg, { preferMonospace, limit: 1 })[0] || '';
+        if (!suggestion) {
+          const compact = lower.replace(/[\s._+-]+/g, '');
+          if (compact.length >= 3) {
+            suggestion = compactMap.get(compact) || '';
+            if (!suggestion) {
+              for (const [ck, name] of compactMap.entries()) {
+                if (ck.includes(compact) || compact.includes(ck)) {
+                  suggestion = name;
+                  break;
+                }
+              }
+            }
+          }
+        }
+        if (suggestion) {
+          const nextParts = rawParts.map((p, idx) => (idx === i ? suggestion : p.trim())).filter(Boolean);
+          return {
+            kind: 'suggestion',
+            segment: seg,
+            suggestion,
+            applyValue: nextParts.join(', '),
+          };
+        }
+        return { kind: 'unmatched', segment: seg };
+      }
+      return { kind: 'exact' };
+    }
+
+    function formatFontPreviewCss(name) {
+      const s = String(name || '').trim();
+      if (!s || /["'\\;{}()\r\n\0]/.test(s)) return '';
+      return `"${s}", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif`;
+    }
+
+    function notifyFontRowsUpdated() {
+      for (const fn of fontRowUpdaters.values()) {
+        try { fn(); } catch {}
+      }
+    }
+
+    function ensureSystemFontsLoaded({ refresh = false } = {}) {
+      if (!refresh && (systemFontsState.status === 'ready' || systemFontsState.status === 'unavailable')) {
+        return Promise.resolve(systemFontsState.fonts);
+      }
+      if (systemFontsState.promise) return systemFontsState.promise;
+      systemFontsState.status = 'loading';
+      notifyFontRowsUpdated();
+      const run = (async () => {
+        try {
+          const res = await apiFetch('/api/system-fonts', {
+            body: JSON.stringify({ refresh: Boolean(refresh) }),
+          });
+          const data = await res.json();
+          const list = Array.isArray(data?.fonts) ? data.fonts.filter((f) => typeof f === 'string' && f.trim()) : [];
+          systemFontsState.fonts = list;
+          systemFontsState.status = data?.unavailable && list.length === 0 ? 'unavailable' : 'ready';
+        } catch {
+          systemFontsState.fonts = [];
+          systemFontsState.status = 'unavailable';
+        } finally {
+          if (systemFontsState.promise === run) systemFontsState.promise = null;
+          notifyFontRowsUpdated();
+        }
+        return systemFontsState.fonts;
+      })();
+      systemFontsState.promise = run;
+      return run;
+    }
+
+    function closeOpenFontDropdown() {
+      if (!systemFontsState.openKey) return;
+      systemFontsState.openKey = '';
+      systemFontsState.activeIndex = -1;
+      notifyFontRowsUpdated();
+    }
+
+    function ensureFontOutsideClickListener() {
+      if (fontOutsideClickBound || typeof document?.addEventListener !== 'function') return;
+      fontOutsideClickBound = true;
+      document.addEventListener('mousedown', (ev) => {
+        if (!systemFontsState.openKey) return;
+        const target = ev?.target;
+        const openRow = target?.closest?.(`[data-row-key="${systemFontsState.openKey}"]`);
+        if (!openRow) closeOpenFontDropdown();
+      });
+    }
+
     function hasDirtyFontDraft() {
       return Object.values(fontDrafts).some((d) => Boolean(d && d.dirty));
     }
@@ -708,11 +895,27 @@
     function buildFontFamilyRow(key, cfg, t) {
       const itemDef = t.items?.[key];
       if (!itemDef) return null;
+      ensureFontOutsideClickListener();
       const [labelText, descText] = itemDef;
-      const fontUi = t.fontInput || { placeholder: 'Maple Mono NF CN', apply: 'Apply', clear: 'Clear font' };
+      const fontUi = {
+        placeholder: 'Maple Mono NF CN',
+        apply: 'Apply',
+        clear: 'Clear font',
+        toggleList: 'Toggle local font list',
+        hostDefault: 'Use host default (blank)',
+        loading: 'Loading local fonts…',
+        unavailable: 'Local font list unavailable — enter any installed font name directly',
+        noMatch: 'No matching local font — you can still apply manually',
+        statusExact: 'Installed locally',
+        statusSuggestion: (name) => `Did you mean ${name}?`,
+        statusUnmatched: 'Not detected locally — falls back to host default if unavailable',
+        ...(t.fontInput || {}),
+      };
+      const preferMonospace = key === 'codeFontFamily';
       const savedVal = String(cfg?.[key] || '').trim();
       const draft = fontDrafts[key];
       const initialVal = draft && draft.dirty ? String(draft.value ?? '') : savedVal;
+      const listboxId = `font-listbox-${key}`;
 
       const row = document.createElement('div');
       row.className = 'row is-stacked font-family-row';
@@ -746,6 +949,10 @@
       inp.spellcheck = false;
       inp.placeholder = fontUi.placeholder || 'Maple Mono NF CN';
       inp.value = initialVal;
+      inp.setAttribute('role', 'combobox');
+      inp.setAttribute('aria-autocomplete', 'list');
+      inp.setAttribute('aria-expanded', 'false');
+      inp.setAttribute('aria-controls', listboxId);
       inp.setAttribute('aria-label', labelText);
       inp.setAttribute('data-font-key', key);
 
@@ -753,15 +960,198 @@
       clearBtn.type = 'button';
       clearBtn.className = 'font-clear-btn';
       clearBtn.setAttribute('data-font-clear', key);
-      clearBtn.setAttribute('aria-label', fontUi.clear || 'Clear font');
-      clearBtn.title = fontUi.clear || 'Clear font';
+      clearBtn.setAttribute('aria-label', fontUi.clear);
+      clearBtn.title = fontUi.clear;
       clearBtn.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
+
+      const pickerBtn = document.createElement('button');
+      pickerBtn.type = 'button';
+      pickerBtn.className = 'font-picker-btn';
+      pickerBtn.setAttribute('data-font-toggle', key);
+      pickerBtn.setAttribute('aria-label', fontUi.toggleList);
+      pickerBtn.setAttribute('aria-expanded', 'false');
+      pickerBtn.title = fontUi.toggleList;
+      pickerBtn.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
 
       const applyBtn = document.createElement('button');
       applyBtn.type = 'button';
       applyBtn.className = 'font-apply-btn';
-      applyBtn.textContent = fontUi.apply || 'Apply';
+      applyBtn.textContent = fontUi.apply;
       applyBtn.setAttribute('data-font-apply', key);
+
+      const matchHint = document.createElement('div');
+      matchHint.className = 'font-match-hint';
+      matchHint.setAttribute('data-font-hint', key);
+      matchHint.hidden = true;
+
+      const dropdown = document.createElement('div');
+      dropdown.id = listboxId;
+      dropdown.className = 'font-dropdown';
+      dropdown.setAttribute('role', 'listbox');
+      dropdown.setAttribute('data-font-dropdown', key);
+      dropdown.hidden = true;
+
+      let currentOptions = [];
+
+      const commitFont = () => {
+        const raw = String(inp.value || '');
+        const nextVal = raw.trim();
+        if (systemFontsState.openKey === key) {
+          systemFontsState.openKey = '';
+          systemFontsState.activeIndex = -1;
+        }
+        if (nextVal === savedVal) {
+          delete fontDrafts[key];
+          syncControls();
+          return;
+        }
+        fontDrafts[key] = { dirty: true, value: raw };
+        void saveOne(key, nextVal);
+      };
+
+      const selectFontOption = (val) => {
+        const nextVal = val === '' ? '' : replaceTrailingFontSegment(inp.value, val);
+        inp.value = nextVal;
+        systemFontsState.openKey = '';
+        systemFontsState.activeIndex = -1;
+        if (nextVal.trim() === savedVal) {
+          delete fontDrafts[key];
+          syncControls();
+          return;
+        }
+        fontDrafts[key] = { dirty: true, value: nextVal };
+        syncControls();
+        void saveOne(key, nextVal.trim());
+      };
+
+      const renderMatchHint = () => {
+        matchHint.innerHTML = '';
+        matchHint.className = 'font-match-hint';
+        const raw = String(inp.value || '').trim();
+        if (!raw || systemFontsState.status !== 'ready' || systemFontsState.fonts.length === 0) {
+          matchHint.hidden = true;
+          return;
+        }
+        const status = evaluateFontMatchStatus(raw, systemFontsState.fonts, { preferMonospace });
+        if (!status) {
+          matchHint.hidden = true;
+          return;
+        }
+        matchHint.hidden = false;
+        if (status.kind === 'exact') {
+          matchHint.classList.add('is-exact');
+          matchHint.textContent = fontUi.statusExact;
+        } else if (status.kind === 'suggestion') {
+          matchHint.classList.add('is-suggestion');
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'font-suggest-btn';
+          btn.setAttribute('data-font-suggest', status.suggestion);
+          btn.textContent = typeof fontUi.statusSuggestion === 'function'
+            ? fontUi.statusSuggestion(status.suggestion)
+            : `Did you mean ${status.suggestion}?`;
+          btn.addEventListener('click', () => {
+            inp.value = status.applyValue;
+            systemFontsState.openKey = '';
+            systemFontsState.activeIndex = -1;
+            fontDrafts[key] = { dirty: true, value: status.applyValue };
+            syncControls();
+            void saveOne(key, status.applyValue);
+          });
+          matchHint.appendChild(btn);
+        } else {
+          matchHint.classList.add('is-unmatched');
+          matchHint.textContent = fontUi.statusUnmatched;
+        }
+      };
+
+      const renderDropdown = () => {
+        const isOpen = systemFontsState.openKey === key;
+        dropdown.hidden = !isOpen;
+        inp.setAttribute('aria-expanded', String(isOpen));
+        pickerBtn.setAttribute('aria-expanded', String(isOpen));
+        pickerBtn.classList.toggle('is-open', isOpen);
+        if (!isOpen) {
+          currentOptions = [];
+          inp.removeAttribute?.('aria-activedescendant');
+          return;
+        }
+        dropdown.innerHTML = '';
+        currentOptions = [];
+
+        if (systemFontsState.status === 'loading') {
+          const loadingEl = document.createElement('div');
+          loadingEl.className = 'font-dropdown-note';
+          loadingEl.textContent = fontUi.loading;
+          dropdown.appendChild(loadingEl);
+          return;
+        }
+
+        if (systemFontsState.status === 'unavailable') {
+          const note = document.createElement('div');
+          note.className = 'font-dropdown-note';
+          note.textContent = fontUi.unavailable;
+          dropdown.appendChild(note);
+          return;
+        }
+
+        const { query } = parseTrailingFontSegment(inp.value);
+        const matches = rankAndFilterSystemFonts(systemFontsState.fonts, query, { preferMonospace, limit: 60 });
+        const activeLower = query.toLowerCase();
+
+        // Top quick option: reset to host default
+        const items = [{ value: '', label: fontUi.hostDefault, isDefault: true }];
+        for (const fontName of matches) {
+          items.push({ value: fontName, label: fontName, isDefault: false });
+        }
+
+        if (systemFontsState.activeIndex >= items.length) {
+          systemFontsState.activeIndex = items.length - 1;
+        }
+
+        items.forEach((item, idx) => {
+          const optBtn = document.createElement('button');
+          optBtn.type = 'button';
+          optBtn.id = `${listboxId}-opt-${idx}`;
+          optBtn.className = 'font-option-btn' + (item.isDefault ? ' is-default-opt' : '');
+          optBtn.setAttribute('role', 'option');
+          optBtn.setAttribute('data-font-option', item.value);
+          const isSelected = item.isDefault ? savedVal === '' && String(inp.value || '').trim() === '' : item.value.toLowerCase() === activeLower;
+          const isActive = idx === systemFontsState.activeIndex;
+          optBtn.setAttribute('aria-selected', String(isSelected));
+          if (isSelected) optBtn.classList.add('is-selected');
+          if (isActive) optBtn.classList.add('is-active');
+          const lbl = document.createElement('span');
+          lbl.className = 'font-option-name';
+          lbl.textContent = item.label;
+          if (!item.isDefault) {
+            const previewCss = formatFontPreviewCss(item.value);
+            if (previewCss) lbl.style.fontFamily = previewCss;
+          }
+          optBtn.appendChild(lbl);
+          optBtn.addEventListener('mousedown', (ev) => {
+            ev.preventDefault();
+          });
+          optBtn.addEventListener('click', () => {
+            selectFontOption(item.value);
+          });
+          dropdown.appendChild(optBtn);
+          currentOptions.push({ value: item.value, el: optBtn });
+        });
+
+        if (matches.length === 0 && query) {
+          const emptyEl = document.createElement('div');
+          emptyEl.className = 'font-dropdown-note';
+          emptyEl.textContent = fontUi.noMatch;
+          dropdown.appendChild(emptyEl);
+        }
+
+        if (systemFontsState.activeIndex >= 0 && currentOptions[systemFontsState.activeIndex]) {
+          inp.setAttribute('aria-activedescendant', currentOptions[systemFontsState.activeIndex].el.id);
+        } else {
+          inp.removeAttribute?.('aria-activedescendant');
+        }
+      };
 
       const syncControls = () => {
         const raw = String(inp.value || '');
@@ -773,35 +1163,105 @@
         const showClear = raw.length > 0;
         clearBtn.hidden = !showClear;
         wrap.classList.toggle('has-clear', showClear);
+        renderMatchHint();
+        renderDropdown();
       };
 
-      const commitFont = () => {
-        const raw = String(inp.value || '');
-        const nextVal = raw.trim();
-        if (nextVal === savedVal) {
-          delete fontDrafts[key];
-          syncControls();
-          return;
+      const openDropdown = () => {
+        if (systemFontsState.openKey !== key) {
+          systemFontsState.openKey = key;
+          systemFontsState.activeIndex = -1;
         }
-        fontDrafts[key] = { dirty: true, value: raw };
-        void saveOne(key, nextVal);
+        void ensureSystemFontsLoaded();
+        notifyFontRowsUpdated();
       };
 
-      inp.addEventListener('input', syncControls);
+      inp.addEventListener('focus', openDropdown);
+      inp.addEventListener('input', () => {
+        if (systemFontsState.openKey !== key) {
+          systemFontsState.openKey = key;
+        }
+        systemFontsState.activeIndex = -1;
+        void ensureSystemFontsLoaded();
+        syncControls();
+      });
+      const updateActiveOptionDom = () => {
+        for (let i = 0; i < currentOptions.length; i += 1) {
+          currentOptions[i].el.classList.toggle('is-active', i === systemFontsState.activeIndex);
+        }
+        if (systemFontsState.activeIndex >= 0 && currentOptions[systemFontsState.activeIndex]) {
+          const activeEl = currentOptions[systemFontsState.activeIndex].el;
+          inp.setAttribute('aria-activedescendant', activeEl.id);
+          activeEl.scrollIntoView?.({ block: 'nearest' });
+        } else {
+          inp.removeAttribute?.('aria-activedescendant');
+        }
+      };
+
       inp.addEventListener('keydown', (ev) => {
-        if (ev.key === 'Enter') {
+        if (ev.key === 'ArrowDown') {
           ev.preventDefault();
+          if (systemFontsState.openKey !== key) {
+            openDropdown();
+            if (currentOptions.length > 0) {
+              systemFontsState.activeIndex = 0;
+              updateActiveOptionDom();
+            }
+            return;
+          }
+          if (currentOptions.length > 0) {
+            systemFontsState.activeIndex = (systemFontsState.activeIndex + 1) % currentOptions.length;
+            updateActiveOptionDom();
+          }
+        } else if (ev.key === 'ArrowUp') {
+          ev.preventDefault();
+          if (systemFontsState.openKey !== key) {
+            openDropdown();
+            return;
+          }
+          if (currentOptions.length > 0) {
+            systemFontsState.activeIndex = systemFontsState.activeIndex <= 0
+              ? currentOptions.length - 1
+              : systemFontsState.activeIndex - 1;
+            updateActiveOptionDom();
+          }
+        } else if (ev.key === 'Enter') {
+          ev.preventDefault();
+          if (systemFontsState.openKey === key && systemFontsState.activeIndex >= 0 && currentOptions[systemFontsState.activeIndex]) {
+            selectFontOption(currentOptions[systemFontsState.activeIndex].value);
+            return;
+          }
           commitFont();
         } else if (ev.key === 'Escape') {
           ev.preventDefault();
+          if (systemFontsState.openKey === key) {
+            closeOpenFontDropdown();
+            return;
+          }
           inp.value = savedVal;
           delete fontDrafts[key];
           syncControls();
         }
       });
 
+      pickerBtn.addEventListener('mousedown', (ev) => {
+        ev.preventDefault();
+      });
+      pickerBtn.addEventListener('click', () => {
+        if (systemFontsState.openKey === key) {
+          closeOpenFontDropdown();
+        } else {
+          openDropdown();
+          inp.focus?.();
+        }
+      });
+
       clearBtn.addEventListener('click', () => {
         inp.value = '';
+        if (systemFontsState.openKey === key) {
+          systemFontsState.openKey = '';
+          systemFontsState.activeIndex = -1;
+        }
         if (savedVal !== '') {
           fontDrafts[key] = { dirty: true, value: '' };
           void saveOne(key, '');
@@ -814,10 +1274,15 @@
 
       applyBtn.addEventListener('click', commitFont);
 
+      fontRowUpdaters.set(key, () => {
+        renderMatchHint();
+        renderDropdown();
+      });
+
       syncControls();
-      wrap.append(inp, clearBtn);
+      wrap.append(inp, clearBtn, pickerBtn);
       ctrlRow.append(wrap, applyBtn);
-      row.appendChild(ctrlRow);
+      row.append(ctrlRow, matchHint, dropdown);
       return row;
     }
 
@@ -834,7 +1299,7 @@
           return;
         }
         if (document.activeElement?.classList?.contains?.('smart-rename-input')) return;
-        if (document.activeElement?.classList?.contains?.('font-family-input') || hasDirtyFontDraft()) return;
+        if (document.activeElement?.classList?.contains?.('font-family-input') || hasDirtyFontDraft() || Boolean(systemFontsState.openKey)) return;
         if (document.activeElement?.closest?.('.ai-tr-card') || aiTrState.dirty) {
           return;
         }
@@ -852,7 +1317,8 @@
         const segVal = activeEl.getAttribute?.('data-seg-val');
         const fontKey = activeEl.getAttribute?.('data-font-key')
           || activeEl.getAttribute?.('data-font-apply')
-          || activeEl.getAttribute?.('data-font-clear');
+          || activeEl.getAttribute?.('data-font-clear')
+          || activeEl.getAttribute?.('data-font-toggle');
         const clusterParent = activeEl.closest?.('[data-cluster-parent]')?.getAttribute?.('data-cluster-parent') || '';
         if (activeEl.id === 'btn-fine-tune-back') {
           focusTarget = { kind: 'fine-tune-back' };
@@ -889,6 +1355,7 @@
         compactDraftDirty = false;
         compactDraftValue = null;
       }
+      fontRowUpdaters.clear();
       container.innerHTML = '';
       for (const group of GROUP_DEFS) {
         const isFineTuneGroup = group.id === FINE_TUNE_GROUP_ID;
