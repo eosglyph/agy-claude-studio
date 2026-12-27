@@ -5022,3 +5022,384 @@ test('P2-2 & negative control: degraded empty full read preserves valid light us
     assert.equal(agg.sessions, 2);
   }
 });
+
+test('Review P1-1, P2-1, P2-2: live agentStateProvider snapshots preserve upgrade eligibility & bypass complete shortcut, transient page-2 failure stays retryable, and provider-steps Swarm fork splits in 1 pass', async () => {
+  const preSec = Math.floor(Date.UTC(2026, 11, 21, 10, 0, 0) / 1000);
+  const subCreatedSec = Math.floor(Date.UTC(2026, 11, 22, 10, 0, 0) / 1000);
+  const subReplySec = subCreatedSec + 10;
+
+  // 1. P1-1 Path A (live agentStateProvider capture -> recordActiveUsage) & Path B (mounted-provider collision upgrade):
+  //    Also verify normalizeAgentStateToTrajectory forwards parentReferences & trajectoryType when present.
+  {
+    const normWithLineage = usageCore.normalizeAgentStateToTrajectory({
+      conversationId: 'norm-1',
+      trajectoryType: 'CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION',
+      parentReferences: [{ referenceType: 'CORTEX_TRAJECTORY_REFERENCE_TYPE_FORK', conversationId: 'parent-x', stepIndex: 1 }],
+      steps: [],
+      generatorMetadata: [],
+    }, 'norm-1');
+    assert.equal(normWithLineage.fromAgentState, true);
+    assert.equal(normWithLineage.trajectory.trajectoryType, 'CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION');
+    assert.equal(normWithLineage.trajectory.parentReferences?.length, 1);
+
+    const parentId = '55555555-aaaa-4bbb-8ccc-000000000001';
+    const subId = '55555555-aaaa-4bbb-8ccc-000000000002';
+    const fullCalls = [];
+    const svc = {
+      async getCascadeTrajectoryGeneratorMetadata() {
+        return { generatorMetadata: [] };
+      },
+      async getCascadeTrajectory({ cascadeId }) {
+        fullCalls.push(cascadeId);
+        if (cascadeId === subId) {
+          return {
+            trajectory: {
+              cascadeId: subId,
+              trajectoryType: 'CORTEX_TRAJECTORY_TYPE_CASCADE',
+              metadata: { createdAt: { seconds: String(subCreatedSec), nanos: 0 } },
+              parentReferences: [
+                { referenceType: 'CORTEX_TRAJECTORY_REFERENCE_TYPE_SUBAGENT_FORK', conversationId: parentId, stepIndex: 1 },
+              ],
+              steps: [
+                { metadata: { createdAt: { seconds: String(preSec), nanos: 0 } } },
+                { metadata: { createdAt: { seconds: String(subReplySec), nanos: 0 } } },
+              ],
+              generatorMetadata: [
+                { stepIndices: [0], chatModel: { modelDisplayName: 'Gemini Neon', usage: { inputTokens: '80', outputTokens: '20', responseId: 'resp_live_root_001' } } },
+                { stepIndices: [1], chatModel: { modelDisplayName: 'Gemini Neon', usage: { inputTokens: '15', outputTokens: '5', responseId: 'resp_live_own_002' } } },
+              ],
+            },
+          };
+        }
+        return null;
+      },
+    };
+    const liveProviderState = {
+      conversationId: subId,
+      status: 1,
+      lastModifiedTime: { seconds: String(subReplySec), nanos: 0 },
+      contextWindowUsage: { estimatedTokensUsed: 120, maxContextTokens: 200000 },
+      trajectorySlice: {
+        conversationId: subId,
+        totalStepsLength: 2,
+        stepsInSlice: [
+          { metadata: { createdAt: { seconds: String(preSec), nanos: 0 } }, step: { case: 'plannerResponse' } },
+          { metadata: { createdAt: { seconds: String(subReplySec), nanos: 0 } }, step: { case: 'plannerResponse' } },
+        ],
+        generatorMetadatasInSlice: [
+          { stepIndices: [0], chatModel: { modelDisplayName: 'Gemini Neon', usage: { inputTokens: '80', outputTokens: '20', responseId: 'resp_live_root_001' } } },
+          { stepIndices: [1], chatModel: { modelDisplayName: 'Gemini Neon', usage: { inputTokens: '15', outputTokens: '5', responseId: 'resp_live_own_002' } } },
+        ],
+      },
+    };
+    const summaries = {
+      [parentId]: { stepCount: 5, createdTime: { seconds: String(preSec), nanos: 0 }, lastModifiedTime: { seconds: String(preSec + 7200), nanos: 0 }, status: 1, annotations: { archived: true } },
+      [subId]: {
+        stepCount: 2,
+        createdTime: { seconds: String(subCreatedSec), nanos: 0 },
+        lastModifiedTime: { seconds: String(subReplySec), nanos: 0 },
+        status: 1,
+        annotations: { archived: true },
+        trajectoryMetadata: { parentConversationId: parentId, nestingDepth: 1 },
+      },
+    };
+    const { sandbox, body } = createPassiveQuotaSandbox({});
+    const vis = new EventTarget();
+    sandbox.document.addEventListener = vis.addEventListener.bind(vis);
+    sandbox.document.removeEventListener = vis.removeEventListener.bind(vis);
+    const home = body.appendChild(sandbox.document.createElement('div'));
+    home.className = 'agy-home';
+    home.appendChild(sandbox.document.createElement('div')).setAttribute('data-testid', 'home-greeting');
+    const { runtime } = rendererHarness({
+      svc,
+      summaries,
+      states: { [subId]: liveProviderState },
+      storage: sandbox.localStorage,
+      usage: usageCore,
+      dom: sandbox.document,
+    });
+    // Pre-populate parent with matching rootCallKey
+    runtime.recordActiveUsage(parentId, {
+      cascadeId: parentId,
+      stepCount: 5,
+      summaryStepCount: 5,
+      lastModifiedSec: preSec + 7200,
+      subagent: false,
+      calls: 1,
+      rootCallKey: 'rid:resp_live_root_001',
+      days: { '2026-12-21': { calls: 1, input: 80, output: 20, cacheRead: 0, cacheWrite: 0, total: 100, hours: Array(24).fill(0), models: {} } },
+    }, summaries[parentId]);
+
+    // Path A: Simulate live context-inspector active capture from mounted agentStateProvider (no parentReferences)
+    const livePayload = await runtime.resolveTrajectoryPayload(subId, summaries[subId], { svc, store: { getState: () => ({ trajectorySummaries: { summaries } }) } }, {});
+    assert.equal(livePayload?.fromAgentState, true, 'live provider snapshot marks fromAgentState');
+    assert.equal(fullCalls.length, 0, 'normal active HUD read uses live provider with 0 full RPCs');
+    const activeRec = usageCore.analyzeTrajectoryForUsage(livePayload, summaries[subId], subId);
+    if (livePayload?.fromAgentState && !activeRec.ownDays) activeRec.usageReadLightOnly = true;
+    runtime.recordActiveUsage(subId, activeRec, summaries[subId]);
+    assert.equal(runtime.usageRecords.get(subId)?.usageReadLightOnly, true, 'live provider record retains usageReadLightOnly');
+
+    // Path B: Open Home & trigger manual sync while agentStateProvider is STILL mounted in memory
+    runtime.syncGreeting(true);
+    const btn = () => runtime.panelEl?.querySelector('.ag-cs-home-history-sync');
+    await waitForHistory(() => btn()?.textContent === 'Sync history (1)');
+    btn().dispatch('click');
+    await waitForHistory(() => !btn());
+
+    assert.deepEqual(fullCalls, [subId], 'collision upgrade bypasses mounted completeLocalPayload shortcut and calls getCascadeTrajectory once');
+    assert.equal(runtime.usageRecords.get(subId)?.forkParentId, parentId);
+    assert.equal(runtime.usageRecords.get(subId)?.ownCalls, 1);
+    assert.equal(runtime.usageRecords.get(subId)?.usageReadLightOnly, undefined);
+    const agg = usageCore.aggregateUsageRollup(Array.from(runtime.usageRecords.values()), 'all', 0.0, true, new Date((subReplySec + 60) * 1000));
+    assert.equal(agg.tokens, 120);
+    assert.equal(agg.calls, 2);
+    assert.equal(agg.sessions, 1);
+
+    // Path C: Fresh manual sync when mounted provider is present (plan.complete + manual) splits in 1 pass
+    fullCalls.length = 0;
+    const { sandbox: sbC, body: bodyC } = createPassiveQuotaSandbox({});
+    const visC = new EventTarget();
+    sbC.document.addEventListener = visC.addEventListener.bind(visC);
+    sbC.document.removeEventListener = visC.removeEventListener.bind(visC);
+    const homeC = bodyC.appendChild(sbC.document.createElement('div'));
+    homeC.className = 'agy-home';
+    homeC.appendChild(sbC.document.createElement('div')).setAttribute('data-testid', 'home-greeting');
+    const { runtime: rtC } = rendererHarness({
+      svc,
+      summaries,
+      states: { [subId]: liveProviderState },
+      storage: sbC.localStorage,
+      usage: usageCore,
+      dom: sbC.document,
+    });
+    rtC.recordActiveUsage(parentId, {
+      cascadeId: parentId,
+      stepCount: 5,
+      summaryStepCount: 5,
+      lastModifiedSec: preSec + 7200,
+      subagent: false,
+      calls: 1,
+      rootCallKey: 'rid:resp_live_root_001',
+      days: { '2026-12-21': { calls: 1, input: 80, output: 20, cacheRead: 0, cacheWrite: 0, total: 100, hours: Array(24).fill(0), models: {} } },
+    }, summaries[parentId]);
+    rtC.syncGreeting(true);
+    const btnC = () => rtC.panelEl?.querySelector('.ag-cs-home-history-sync');
+    await waitForHistory(() => btnC()?.textContent === 'Sync history (1)');
+    btnC().dispatch('click');
+    await waitForHistory(() => !btnC());
+    assert.deepEqual(fullCalls, [subId], 'fresh manual sync with mounted complete provider upgrades on collision in 1 pass');
+    assert.equal(rtC.usageRecords.get(subId)?.forkParentId, parentId);
+    assert.equal(rtC.usageRecords.get(subId)?.ownCalls, 1);
+    assert.equal(rtC.usageRecords.get(subId)?.usageReadLightOnly, undefined);
+  }
+
+  // 2. P2-1: Transient page-2 RPC failure during legacy parent backfill enters cooldown instead of stamping rootKeyChecked: true
+  {
+    const parentId = '66666666-aaaa-4bbb-8ccc-000000000001';
+    const sideId = '66666666-aaaa-4bbb-8ccc-000000000002';
+    let page2Calls = 0;
+    const svc = {
+      async getCascadeTrajectoryGeneratorMetadata({ cascadeId, pageToken }) {
+        if (cascadeId === parentId) {
+          if (!pageToken) {
+            // Page 1 has only a 0-token startup stub + nextPageToken
+            return { generatorMetadata: [{ stepIndices: [0], chatModel: { usage: {} } }], nextPageToken: 'p2' };
+          }
+          page2Calls += 1;
+          return null; // Transient page-2 failure
+        }
+        if (cascadeId === sideId) {
+          return {
+            generatorMetadata: [
+              { stepIndices: [0], chatModel: { modelDisplayName: 'Gemini Neon', usage: { inputTokens: '80', outputTokens: '20', responseId: 'resp_p21_root_001' } } },
+              { stepIndices: [1], chatModel: { modelDisplayName: 'Gemini Neon', usage: { inputTokens: '15', outputTokens: '5', responseId: 'resp_p21_own_002' } } },
+            ],
+          };
+        }
+        return { generatorMetadata: [] };
+      },
+      async getCascadeTrajectory() {
+        throw new Error('must not call full RPC without confirmed rootCallKey collision');
+      },
+    };
+    const { sandbox, body } = createPassiveQuotaSandbox({});
+    const vis = new EventTarget();
+    sandbox.document.addEventListener = vis.addEventListener.bind(vis);
+    sandbox.document.removeEventListener = vis.removeEventListener.bind(vis);
+    const home = body.appendChild(sandbox.document.createElement('div'));
+    home.className = 'agy-home';
+    home.appendChild(sandbox.document.createElement('div')).setAttribute('data-testid', 'home-greeting');
+    let rt = null;
+    const win = {
+      __agCsP21: (raw) => {
+        const msg = JSON.parse(raw);
+        queueMicrotask(() => {
+          if (msg.action === 'usageCacheLoad') {
+            rt?.onUsageCacheResult({
+              requestId: msg.requestId,
+              action: 'load',
+              ok: true,
+              records: {
+                [parentId]: {
+                  cascadeId: parentId,
+                  stepCount: 5,
+                  summaryStepCount: 5,
+                  lastModifiedSec: preSec,
+                  subagent: false,
+                  calls: 1,
+                  homeVersion: `5|${preSec}:0|1|false`,
+                  days: { '2026-12-21': { calls: 1, input: 80, output: 20, cacheRead: 0, cacheWrite: 0, total: 100, hours: Array(24).fill(0), models: {} } },
+                },
+              },
+              tombstones: {},
+            });
+          } else if (msg.action === 'listLocalConversations') {
+            rt?.onUsageCacheResult({
+              requestId: msg.requestId,
+              action: 'listLocal',
+              ok: true,
+              complete: true,
+              files: [{ id: sideId, mtimeSec: subReplySec, size: 1024 * 1024 }],
+            });
+          } else if (msg.action === 'usageCacheSave') {
+            rt?.onUsageCacheResult({ requestId: msg.requestId, action: 'save', ok: true, count: Object.keys(msg.upsert || {}).length });
+          }
+        });
+      },
+    };
+    const { runtime } = rendererHarness({
+      svc,
+      summaries: {
+        [parentId]: { stepCount: 5, createdTime: { seconds: String(preSec), nanos: 0 }, lastModifiedTime: { seconds: String(preSec), nanos: 0 }, status: 1, annotations: { archived: true } },
+      },
+      storage: sandbox.localStorage,
+      usage: usageCore,
+      dom: sandbox.document,
+      win,
+    });
+    runtime.cfg.binding = '__agCsP21';
+    rt = runtime;
+    runtime.syncGreeting(true);
+    const btn = () => runtime.panelEl?.querySelector('.ag-cs-home-history-sync');
+    await waitForHistory(() => btn()?.textContent === 'Sync history (1)');
+    btn().dispatch('click');
+    await waitForHistory(() => !btn() && page2Calls === 1);
+
+    assert.equal(runtime.usageRecords.get(parentId)?.rootCallKey, undefined);
+    assert.equal(runtime.usageRecords.get(parentId)?.rootKeyChecked, undefined, 'transient page-2 failure must NOT stamp rootKeyChecked: true');
+    assert.equal(runtime.usageRecords.get(sideId)?.usageReadLightOnly, true, 'side-question remains retryable once cooldown expires');
+  }
+
+  // 3. P2-2: Small non-orphan Swarm SUBAGENT_FORK with provider steps (without GM) enters light && !lightOnly
+  //    and upgrades to full split in a SINGLE manual sync click when parent already shares rootCallKey.
+  {
+    const parentId = '77777777-aaaa-4bbb-8ccc-000000000001';
+    const subId = '77777777-aaaa-4bbb-8ccc-000000000002';
+    const fullCalls = [];
+    const lightCalls = [];
+    const svc = {
+      async getCascadeTrajectoryGeneratorMetadata({ cascadeId }) {
+        lightCalls.push(cascadeId);
+        if (cascadeId === subId) {
+          return {
+            generatorMetadata: [
+              { stepIndices: [0], chatModel: { modelDisplayName: 'Gemini Neon', usage: { inputTokens: '80', outputTokens: '20', responseId: 'resp_p22_steps_root' } } },
+              { stepIndices: [1], chatModel: { modelDisplayName: 'Gemini Neon', usage: { inputTokens: '15', outputTokens: '5', responseId: 'resp_p22_steps_own' } } },
+            ],
+          };
+        }
+        return { generatorMetadata: [] };
+      },
+      async getCascadeTrajectory({ cascadeId }) {
+        fullCalls.push(cascadeId);
+        if (cascadeId === subId) {
+          return {
+            trajectory: {
+              cascadeId: subId,
+              trajectoryType: 'CORTEX_TRAJECTORY_TYPE_CASCADE',
+              metadata: { createdAt: { seconds: String(subCreatedSec), nanos: 0 } },
+              parentReferences: [
+                { referenceType: 'CORTEX_TRAJECTORY_REFERENCE_TYPE_SUBAGENT_FORK', conversationId: parentId, stepIndex: 1 },
+              ],
+              steps: [
+                { metadata: { createdAt: { seconds: String(preSec), nanos: 0 } } },
+                { metadata: { createdAt: { seconds: String(subReplySec), nanos: 0 } } },
+              ],
+              generatorMetadata: [
+                { stepIndices: [0], chatModel: { modelDisplayName: 'Gemini Neon', usage: { inputTokens: '80', outputTokens: '20', responseId: 'resp_p22_steps_root' } } },
+                { stepIndices: [1], chatModel: { modelDisplayName: 'Gemini Neon', usage: { inputTokens: '15', outputTokens: '5', responseId: 'resp_p22_steps_own' } } },
+              ],
+            },
+          };
+        }
+        return null;
+      },
+    };
+    const stepsOnlyProviderState = {
+      conversationId: subId,
+      status: 1,
+      lastModifiedTime: { seconds: String(subReplySec), nanos: 0 },
+      trajectorySlice: {
+        conversationId: subId,
+        totalStepsLength: 2,
+        stepsInSlice: [
+          { metadata: { createdAt: { seconds: String(preSec), nanos: 0 } } },
+          { metadata: { createdAt: { seconds: String(subReplySec), nanos: 0 } } },
+        ],
+        generatorMetadatasInSlice: [],
+      },
+    };
+    const summaries = {
+      [parentId]: { stepCount: 5, createdTime: { seconds: String(preSec), nanos: 0 }, lastModifiedTime: { seconds: String(preSec + 7200), nanos: 0 }, status: 1, annotations: { archived: true } },
+      [subId]: {
+        stepCount: 2,
+        createdTime: { seconds: String(subCreatedSec), nanos: 0 },
+        lastModifiedTime: { seconds: String(subReplySec), nanos: 0 },
+        status: 1,
+        annotations: { archived: true },
+        trajectoryMetadata: { parentConversationId: parentId, nestingDepth: 1 },
+      },
+    };
+    const { sandbox, body } = createPassiveQuotaSandbox({});
+    const vis = new EventTarget();
+    sandbox.document.addEventListener = vis.addEventListener.bind(vis);
+    sandbox.document.removeEventListener = vis.removeEventListener.bind(vis);
+    const home = body.appendChild(sandbox.document.createElement('div'));
+    home.className = 'agy-home';
+    home.appendChild(sandbox.document.createElement('div')).setAttribute('data-testid', 'home-greeting');
+    const { runtime } = rendererHarness({
+      svc,
+      summaries,
+      states: { [subId]: stepsOnlyProviderState },
+      storage: sandbox.localStorage,
+      usage: usageCore,
+      dom: sandbox.document,
+    });
+    runtime.recordActiveUsage(parentId, {
+      cascadeId: parentId,
+      stepCount: 5,
+      summaryStepCount: 5,
+      lastModifiedSec: preSec + 7200,
+      subagent: false,
+      calls: 1,
+      rootCallKey: 'rid:resp_p22_steps_root',
+      days: { '2026-12-21': { calls: 1, input: 80, output: 20, cacheRead: 0, cacheWrite: 0, total: 100, hours: Array(24).fill(0), models: {} } },
+    }, summaries[parentId]);
+
+    runtime.syncGreeting(true);
+    const btn = () => runtime.panelEl?.querySelector('.ag-cs-home-history-sync');
+    await waitForHistory(() => btn()?.textContent === 'Sync history (1)');
+    btn().dispatch('click');
+    await waitForHistory(() => !btn());
+
+    assert.deepEqual(lightCalls, [subId]);
+    assert.deepEqual(fullCalls, [subId], 'provider-steps subagent fork upgrades in the same manual sync pass');
+    assert.equal(runtime.usageRecords.get(subId)?.forkParentId, parentId);
+    assert.equal(runtime.usageRecords.get(subId)?.ownCalls, 1);
+    assert.equal(runtime.usageRecords.get(subId)?.usageReadLightOnly, undefined);
+    const agg = usageCore.aggregateUsageRollup(Array.from(runtime.usageRecords.values()), 'all', 0.0, true, new Date((subReplySec + 60) * 1000));
+    assert.equal(agg.tokens, 120);
+    assert.equal(agg.calls, 2);
+    assert.equal(agg.sessions, 1);
+  }
+});

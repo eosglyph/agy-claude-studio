@@ -528,9 +528,22 @@
       return usageCore.normalizeAgentStateToTrajectory(state, cascadeId);
     }
     const slice = state.trajectorySlice || {};
+    const parentReferences = Array.isArray(slice.parentReferences)
+      ? slice.parentReferences
+      : Array.isArray(state.parentReferences)
+      ? state.parentReferences
+      : undefined;
+    const trajectoryType = typeof slice.trajectoryType === 'string'
+      ? slice.trajectoryType
+      : typeof state.trajectoryType === 'string'
+      ? state.trajectoryType
+      : '';
     return {
+      fromAgentState: true,
       trajectory: {
         cascadeId: String(cascadeId || state.conversationId || slice.conversationId || ''),
+        ...(trajectoryType ? { trajectoryType } : {}),
+        ...(parentReferences ? { parentReferences } : {}),
         steps: Array.isArray(slice.stepsInSlice) ? slice.stepsInSlice : Array.isArray(state.steps) ? state.steps : [],
         generatorMetadata: slice.generatorMetadatasInSlice ?? state.generatorMetadata ?? [],
         executorMetadatas: Array.isArray(slice.executorMetadatasInSlice)
@@ -721,7 +734,7 @@
       return liveState ? normalizeAgentStatePayload(liveState, cascadeId) : null;
     }
 
-    const complete = completeLocalPayload(liveState, freshLocalSteps(liveState, cascadeId, sum), cascadeId, true);
+    const complete = opts.requireFullRpc ? null : completeLocalPayload(liveState, freshLocalSteps(liveState, cascadeId, sum), cascadeId, true);
     if (complete) {
       if (opts.watchLive && !isCancelled()) watchAgentStateProvider(cascadeId, liveProv, resolveWatchOpts());
       return complete;
@@ -1159,9 +1172,25 @@
     const inCalls = Number(incoming.calls || 0);
     const exCalls = Number(existing.calls || 0);
     if (inCalls !== exCalls) return inCalls > exCalls ? 1 : -1;
+    const sumTokens = (r) => Object.values(r?.days || {}).reduce((s, d) => s + Number(d?.total || 0), 0);
+    const inTokens = sumTokens(incoming);
+    const exTokens = sumTokens(existing);
+    if (inTokens !== exTokens) return inTokens > exTokens ? 1 : -1;
     const inSplit = Boolean(incoming.forkParentId && hasForkOwnDays(incoming));
     const exSplit = Boolean(existing.forkParentId && hasForkOwnDays(existing));
     if (inSplit !== exSplit) return inSplit ? 1 : -1;
+    const inRootKey = typeof incoming.rootCallKey === 'string' && incoming.rootCallKey.length > 0;
+    const exRootKey = typeof existing.rootCallKey === 'string' && existing.rootCallKey.length > 0;
+    if (inRootKey !== exRootKey) return inRootKey ? 1 : -1;
+    const inFullRead = incoming.usageReadLightOnly !== true;
+    const exFullRead = existing.usageReadLightOnly !== true;
+    if (inFullRead !== exFullRead) return inFullRead ? 1 : -1;
+    const inDays = incoming.days && typeof incoming.days === 'object' ? Object.keys(incoming.days).length : 0;
+    const exDays = existing.days && typeof existing.days === 'object' ? Object.keys(existing.days).length : 0;
+    if (inDays !== exDays) return inDays > exDays ? 1 : -1;
+    const inChecked = incoming.rootKeyChecked === true;
+    const exChecked = existing.rootKeyChecked === true;
+    if (inChecked !== exChecked) return inChecked ? 1 : -1;
     return 0;
   }
 
@@ -1800,6 +1829,7 @@
     if (!sum) return false;
     const rec = usageRecords.get(id);
     if (!rec || !rec.rootCallKey || !isRecordLightOnly(rec)) return false;
+    if (!(rec.subagent === true || rec.orphanLocal === true || sum.orphanLocal === true || isSubagentSum(sum))) return false;
     if (hasPeerWithRootCallKey(id, rec.rootCallKey)) return false;
     return hasAccessibleUnkeyedLegacyParentFor(id, sum, state, now);
   }
@@ -2072,7 +2102,7 @@
     for (let page = 0; page < 2; page += 1) {
       if (typeof shouldContinue === 'function' && !shouldContinue()) return null;
       const body = await fetchGeneratorMetadataPage(id, h, pageToken, timeoutMs);
-      if (!body || typeof body !== 'object') return page === 0 ? null : { key: '', complete: false };
+      if (!body || typeof body !== 'object') return null;
       const key = typeof usageCore?.extractRootCallKey === 'function'
         ? usageCore.extractRootCallKey(body.generatorMetadata)
         : '';
@@ -2138,9 +2168,13 @@
         if (otherIsSubagent && !hasForkOwnDays(nextOther)) {
           nextOther.usageReadLightOnly = true;
         }
-      } else if (!otherIsSubagent) {
+      } else if (!otherIsSubagent && res.complete === true) {
         nextOther.rootKeyChecked = true;
       } else {
+        if (!otherIsSubagent && res.complete !== true) {
+          legacyKeyBackfillFailed.set(otherId, { version: homeUsageVersion(otherId, otherSum), retryAt: Date.now() + 300000 });
+          manualFailedRevision++;
+        }
         continue;
       }
       if (legacyKeyBackfillFailed.delete(otherId)) manualFailedRevision++;
@@ -2179,9 +2213,9 @@
     const state = readProviderState(findCascadeAgentStateProvider(id, null, { fastOnly: true }));
     const steps = freshLocalSteps(state, id, sum);
     const complete = completeLocalPayload(state, steps, id);
-    if (complete) return { complete };
-    const localFile = localConversationFiles.get(id);
     const isFork = Boolean(summaryForkParentId(sum, id)) || isSharedRootUnsplitNeedingUpgrade(id, sum);
+    if (complete && !isFork) return { complete, manual };
+    const localFile = localConversationFiles.get(id);
     // Giant local conversations (1000+ steps or >=8MB .db) and orphan files without Redux
     // summaries stall full getCascadeTrajectory IPC; read compact generator metadata directly.
     // Forked conversations (and light-only clones whose rootCallKey collides with a peer) need
@@ -2210,7 +2244,6 @@
       legacySubagentKeyProbe, legacyBackfillOnly, isLarge,
     } = plan;
     const effectiveSum = enrichSummaryWithLocalFile(id, sum);
-    if (complete) return usageCore.analyzeTrajectoryForUsage(complete, effectiveSum, id);
     let lightTriedApprox = false;
     const tryLightMetadata = async (requireStepDates) => {
       if (!requireStepDates) lightTriedApprox = true;
@@ -2234,6 +2267,7 @@
     const readFullTrajectory = async () => {
       const res = await resolveTrajectoryPayload(id, effectiveSum, h, {
         allowTempStream: Boolean(cloud),
+        requireFullRpc: Boolean(!cloud),
         timeoutMs: 2500,
         fullTimeoutMs: manual && !cloud && canCallGeneratorMetadataLight(h) ? 8000 : 0,
         shouldContinue,
@@ -2247,11 +2281,11 @@
       }
       return null;
     };
-    const tryUpgradeLightToFull = async (lightRec) => {
+    const tryUpgradeLightToFull = async (lightRec, allowLegacyBackfill = true) => {
       if (!lightRec || !lightRec.rootCallKey || hasForkOwnDays(lightRec)) return lightRec;
       lightRec.usageReadLightOnly = true;
       let collided = hasPeerWithRootCallKey(id, lightRec.rootCallKey);
-      if (!collided && backfillState) {
+      if (!collided && allowLegacyBackfill && backfillState) {
         collided = await backfillLegacyRootCallKeys(id, sum, lightRec.rootCallKey, h, shouldContinue, backfillState);
         if (!shouldContinue()) return null;
       }
@@ -2265,6 +2299,20 @@
       }
       return lightRec;
     };
+
+    if (complete) {
+      const rec = usageCore.analyzeTrajectoryForUsage(complete, effectiveSum, id);
+      const tComp = complete?.response?.trajectory || complete?.trajectory || complete;
+      const hasLineage = Boolean(Array.isArray(tComp?.parentReferences) && tComp.parentReferences.length > 0);
+      if (rec && !hasForkOwnDays(rec) && !hasLineage) {
+        rec.usageReadLightOnly = true;
+        if (manual) {
+          const allowBackfill = Boolean(rec.subagent === true || rec.orphanLocal === true || effectiveSum?.orphanLocal === true || isSubagentSum(effectiveSum));
+          return await tryUpgradeLightToFull(rec, allowBackfill);
+        }
+      }
+      return rec;
+    }
 
     if (legacyBackfillOnly) {
       const existing = usageRecords.get(id);
@@ -2297,7 +2345,8 @@
         }
         return null;
       }
-      return { ...existing, rootKeyChecked: true };
+      if (res.complete === true) return { ...existing, rootKeyChecked: true };
+      return null;
     }
 
     if (light) {
@@ -2308,7 +2357,10 @@
           rec.usageReadLightOnly = true;
           return await tryUpgradeLightToFull(rec);
         }
-        if (isSubagentSum(effectiveSum)) rec.usageReadLightOnly = true;
+        if (isSubagentSum(effectiveSum)) {
+          rec.usageReadLightOnly = true;
+          if (manual) return await tryUpgradeLightToFull(rec);
+        }
         return rec;
       }
       if (lightOnly) return null;
@@ -2889,12 +2941,14 @@
     const cloudCount = cloudOnlyCascadeIds.size;
     const failedRev = manualFailedRevision;
     const localRev = localFilesRevision;
+    const hasSvc = Boolean(cachedSvc);
     const now = Date.now();
     if (unsyncedCountCache && unsyncedCountCache.primary === primary && unsyncedCountCache.fallback === fallback &&
         unsyncedCountCache.revision === revision &&
         unsyncedCountCache.cloudCount === cloudCount &&
         unsyncedCountCache.failedRev === failedRev &&
         unsyncedCountCache.localRev === localRev &&
+        unsyncedCountCache.hasSvc === hasSvc &&
         now < unsyncedCountCache.nextRetryAt) return unsyncedCountCache.count;
     let count = 0;
     for (const [id, raw] of Object.entries(allHomeSummaries(state))) {
@@ -2908,7 +2962,7 @@
       if (entry.retryAt < nextRetryAt) nextRetryAt = entry.retryAt;
     }
     unsyncedCountCache = {
-      primary, fallback, revision, cloudCount, failedRev: manualFailedRevision, localRev, nextRetryAt, count,
+      primary, fallback, revision, cloudCount, failedRev: manualFailedRevision, localRev, hasSvc, nextRetryAt, count,
     };
     return count;
   }

@@ -1202,6 +1202,11 @@
         ) {
           try {
             const rec = usageCore.analyzeTrajectoryForUsage(res, sum, cascadeId);
+            const tObj = res?.response?.trajectory || res?.trajectory || res;
+            const hasLineage = Boolean(Array.isArray(tObj?.parentReferences) && tObj.parentReferences.length > 0);
+            if (res?.fromAgentState && !isCloud && !rec?.cloud && rec && !rec.ownDays && !hasLineage) {
+              rec.usageReadLightOnly = true;
+            }
             recordActiveUsage(cascadeId, rec, sumEntry ? sum : undefined);
           } catch {}
         }

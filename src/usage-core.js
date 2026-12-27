@@ -284,10 +284,23 @@
       const start = Math.trunc(slice.stepsSlice.startIndex);
       stepOffset = start < 0 ? Math.max(0, totalStepsLength + start) : start;
     }
+    const parentReferences = Array.isArray(slice?.parentReferences)
+      ? slice.parentReferences
+      : Array.isArray(agentState.parentReferences)
+      ? agentState.parentReferences
+      : undefined;
+    const trajectoryType = typeof slice?.trajectoryType === 'string'
+      ? slice.trajectoryType
+      : typeof agentState.trajectoryType === 'string'
+      ? agentState.trajectoryType
+      : '';
     return {
+      fromAgentState: true,
       trajectory: {
         cascadeId: String(cascadeId || agentState.conversationId || slice?.conversationId || ''),
         trajectoryId: String(slice?.trajectoryId || ''),
+        ...(trajectoryType ? { trajectoryType } : {}),
+        ...(parentReferences ? { parentReferences } : {}),
         metadata: slice?.metadata || agentState.metadata || null,
         steps,
         generatorMetadata,
