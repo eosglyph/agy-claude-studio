@@ -653,4 +653,19 @@
       overflow-wrap: anywhere;
     }
 
+    .host-i18n-status-note {
+      margin: -2px 0 8px;
+      padding: 6px 9px;
+      border-radius: 7px;
+      font-size: 11px;
+      line-height: 1.45;
+      color: var(--muted-fg);
+      background: var(--control-bg);
+      overflow-wrap: anywhere;
+    }
+    .host-i18n-status-note.is-yielding {
+      color: var(--fg);
+      background: var(--warn-bg);
+    }
+
     .depth-control { grid-template-columns: repeat(2, minmax(0, 1fr)); }

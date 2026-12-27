@@ -121,9 +121,7 @@
 
   const domTranslator =
     i18nCore && i18nLocales && typeof i18nCore.createDomTranslator === 'function'
-      ? i18nCore.createDomTranslator(resolveActiveLocaleBundle, {
-          yieldOfficialI18n: runtime.cfg?.yieldOfficialI18n !== false,
-        })
+      ? i18nCore.createDomTranslator(resolveActiveLocaleBundle)
       : null;
   if (domTranslator && typeof window !== 'undefined') {
     window.__agCsI18n = domTranslator;
@@ -398,7 +396,7 @@
   let lastAppliedI18nPackKey = 'none';
   let lastTranslationDepth = 'full';
   let lastOfficialHostLocale = '';
-  let lastYieldOfficialI18n = true;
+  let lastHostUiTranslation = true;
   let lastHudPolishAttr = '';
 
   function detectOfficialHostLocale() {
@@ -407,12 +405,12 @@
       : '';
   }
 
-  function isYieldOfficialI18nEnabled() {
-    return runtime.cfg?.yieldOfficialI18n !== false;
+  function isHostUiTranslationEnabled() {
+    return runtime.cfg?.hostUiTranslation !== false;
   }
 
   function getEffectiveOfficialYieldLocale() {
-    return isYieldOfficialI18nEnabled() ? detectOfficialHostLocale() : '';
+    return isHostUiTranslationEnabled() ? detectOfficialHostLocale() : '';
   }
 
   function computeI18nPackKey(pack, hash) {
@@ -888,8 +886,8 @@
     }
     lastHudPolishAttr = nextHudPolishAttr;
     const rawOfficialHostLocale = detectOfficialHostLocale();
-    const yieldOfficialI18n = isYieldOfficialI18nEnabled();
-    const effectiveOfficialYieldLocale = yieldOfficialI18n ? rawOfficialHostLocale : '';
+    const hostUiTranslation = isHostUiTranslationEnabled();
+    const effectiveOfficialYieldLocale = hostUiTranslation ? rawOfficialHostLocale : '';
     setHtmlAttr('data-ag-cs-lang', lang);
     const isCjk =
       (i18nCore && typeof i18nCore.isCjkLanguage === 'function' ? i18nCore.isCjkLanguage(lang) : isZh()) ||
@@ -917,14 +915,14 @@
     const prevLang = lastAppliedLang;
     const prevPackKey = lastAppliedI18nPackKey;
     const prevOfficialHostLocale = lastOfficialHostLocale;
-    const prevYieldOfficialI18n = lastYieldOfficialI18n;
+    const prevHostUiTranslation = lastHostUiTranslation;
     const translatorOfficialLocale = domTranslator?.officialHostLocale || '';
     const packChanged = nextPackKey !== prevPackKey;
     const effectiveYieldChanged =
       effectiveOfficialYieldLocale !== prevOfficialHostLocale ||
       (Boolean(domTranslator) && effectiveOfficialYieldLocale !== translatorOfficialLocale);
-    const yieldPrefChanged = yieldOfficialI18n !== prevYieldOfficialI18n;
-    const officialChanged = effectiveYieldChanged || yieldPrefChanged;
+    const hostUiToggleChanged = hostUiTranslation !== prevHostUiTranslation;
+    const officialChanged = effectiveYieldChanged || hostUiToggleChanged;
     activeI18nPackOverride = nextPackOverride;
     const depth = runtime.cfg.translationDepth === 'keep-terms' ? 'keep-terms' : 'full';
     if (lang !== prevLang || packChanged || depth !== lastTranslationDepth || officialChanged) {
@@ -932,16 +930,20 @@
       lastAppliedLang = lang;
       lastAppliedI18nPackKey = nextPackKey;
       lastOfficialHostLocale = effectiveOfficialYieldLocale;
-      lastYieldOfficialI18n = yieldOfficialI18n;
+      lastHostUiTranslation = hostUiTranslation;
       if (typeof window !== 'undefined' && window.__agI18n && typeof window.__agI18n.revert === 'function') {
         try {
           window.__agI18n.revert();
         } catch {}
       }
-      if (domTranslator && typeof domTranslator.setLanguage === 'function') {
-        domTranslator.setLanguage(lang, document, packChanged || effectiveYieldChanged, depth, yieldOfficialI18n);
+      if (domTranslator) {
+        if (!hostUiTranslation) {
+          if (typeof domTranslator.revert === 'function') domTranslator.revert(document);
+        } else if (typeof domTranslator.setLanguage === 'function') {
+          domTranslator.setLanguage(lang, document, packChanged || effectiveYieldChanged || hostUiToggleChanged, depth);
+        }
       }
-      // Reconcile data-ag-cs-cjk after setLanguage (e.g. non-CJK official yield on a CJK Studio config).
+      // Reconcile data-ag-cs-cjk after revert/setLanguage so CJK Studio widgets & CJK hosts stay accurate.
       if (isCjk) setHtmlAttr('data-ag-cs-cjk', '1');
       else removeHtmlAttr('data-ag-cs-cjk');
       if (prevLang !== '') {

@@ -360,7 +360,6 @@
     let activeDoc = null;
     let activeLang = 'en';
     let activeDepth = 'full';
-    let activeYieldOfficial = options?.yieldOfficialI18n !== false;
     let yieldedOfficialLocale = '';
     let ownTextWrites = new WeakMap();
     let ownAttrWrites = new WeakMap();
@@ -893,19 +892,16 @@
       activeLang = 'en';
     }
 
-    function setLanguage(lang, doc, forceReload = false, translationDepth = activeDepth, yieldOfficialI18n = activeYieldOfficial) {
+    function setLanguage(lang, doc, forceReload = false, translationDepth = activeDepth) {
       const depth = translationDepth === 'keep-terms' ? 'keep-terms' : 'full';
-      const nextYieldOfficial = yieldOfficialI18n !== false;
-      activeYieldOfficial = nextYieldOfficial;
       const targetDoc = doc || activeDoc || (typeof document !== 'undefined' ? document : null);
       activeDoc = targetDoc;
       const norm = normalizeLanguage(lang);
       const html = targetDoc?.documentElement;
-      const rawOfficialLocale = resolveHostOfficialLocale(targetDoc);
-      const effectiveYieldLocale = activeYieldOfficial ? rawOfficialLocale : '';
+      const officialLocale = resolveHostOfficialLocale(targetDoc);
 
-      if (effectiveYieldLocale) {
-        enterOfficialYield(effectiveYieldLocale, targetDoc, depth);
+      if (officialLocale) {
+        enterOfficialYield(officialLocale, targetDoc, depth);
         return 'en';
       }
 
@@ -914,11 +910,7 @@
         html?.removeAttribute?.('data-ag-cs-i18n-yield');
       }
 
-      if (rawOfficialLocale) {
-        // Host owns html[lang] while official non-English i18n is active; never capture or clobber it.
-        htmlLangCaptured = false;
-        origHtmlLang = null;
-      } else if (html && !htmlLangCaptured) {
+      if (html && !htmlLangCaptured) {
         origHtmlLang = html.getAttribute('lang');
         htmlLangCaptured = true;
       }
@@ -931,13 +923,8 @@
       activeLang = norm;
       activeDepth = depth;
 
-      const preserveOfficialCjk = /^(?:zh|ja|ko|yue)(?:[-_]|$)/i.test(rawOfficialLocale);
       if (norm === 'en') {
-        if (rawOfficialLocale) {
-          if (!preserveOfficialCjk) html?.removeAttribute?.('data-ag-cs-cjk');
-        } else {
-          restoreHtmlLang(targetDoc);
-        }
+        restoreHtmlLang(targetDoc);
         return norm;
       }
 
@@ -954,19 +941,13 @@
         }
       }
       if (!nextBundle) {
-        if (rawOfficialLocale) {
-          if (!preserveOfficialCjk) html?.removeAttribute?.('data-ag-cs-cjk');
-        } else {
-          restoreHtmlLang(targetDoc);
-        }
+        restoreHtmlLang(targetDoc);
         return norm;
       }
 
       compileBundle(nextBundle);
       if (html) {
-        if (!rawOfficialLocale) {
-          html.setAttribute('lang', htmlLangAttr(norm));
-        }
+        html.setAttribute('lang', htmlLangAttr(norm));
         html.setAttribute('data-ag-cs-cjk', '1');
       }
 
@@ -979,7 +960,7 @@
       const MO = typeof MutationObserver === 'function' ? MutationObserver : targetDoc.defaultView?.MutationObserver;
       if (typeof MO === 'function') {
         observer = new MO((records) => {
-          const liveOfficialLocale = activeYieldOfficial ? resolveHostOfficialLocale(targetDoc) : '';
+          const liveOfficialLocale = resolveHostOfficialLocale(targetDoc);
           if (liveOfficialLocale) {
             relinquishMutated(records);
             enterOfficialYield(liveOfficialLocale, targetDoc);
@@ -1099,7 +1080,6 @@
         return activeLang;
       },
       get translationDepth() { return activeDepth; },
-      get yieldOfficialI18n() { return activeYieldOfficial; },
       get yieldedToOfficial() { return Boolean(yieldedOfficialLocale); },
       get officialHostLocale() { return yieldedOfficialLocale; },
       isTranslationOptOut: el => excluded(el, optOutSel),
@@ -1115,7 +1095,6 @@
         texts: texts.size,
         attrs: attrs.size,
         extraOptOut: extraOptOut.length,
-        yieldOfficialI18n: activeYieldOfficial,
         yieldedToOfficial: Boolean(yieldedOfficialLocale),
         officialHostLocale: yieldedOfficialLocale,
       }),

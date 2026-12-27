@@ -1288,7 +1288,7 @@
     const nextEffectiveYieldLocale =
       typeof runtime.getEffectiveOfficialYieldLocale === 'function'
         ? runtime.getEffectiveOfficialYieldLocale()
-        : (runtime.cfg?.yieldOfficialI18n !== false ? rawOfficialLocale : '');
+        : (runtime.cfg?.hostUiTranslation !== false ? rawOfficialLocale : '');
     const currentYield = html?.getAttribute?.('data-ag-cs-i18n-yield') || '';
     const lastTrackedOfficial =
       typeof runtime.getLastOfficialHostLocale === 'function'

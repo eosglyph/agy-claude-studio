@@ -116,7 +116,14 @@ function registerStudioApis(app, ResponseClass = globalThis.Response, options = 
 
   // The host SDK passes only data to callbacks and skips its UI-token check on GET.
   const api = (route, handler) => app.api(route, handler, 'POST');
-  api('/api/status', async () => getStudioStatus({ upgradeState: upgradeState.getState() }));
+  api('/api/status', async () => getStudioStatus({
+    upgradeState: upgradeState.getState(),
+    canCommit,
+    configPath,
+    detectOfficialHostLocaleFn: options.detectOfficialHostLocaleFn,
+    injectOnceFn: options.reinjectOnceFn || null,
+    checkGenerationDriftFn: options.checkGenerationDriftFn || null,
+  }));
   api('/api/config', guardWrite(async (data) => applyConfigUpdate(data, {
     canCommit,
     getGuardError: () => upgradeState.getGuardError(),

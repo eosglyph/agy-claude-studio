@@ -226,7 +226,6 @@
             controls: SWARM_CONTROL_SELECTORS,
             extraRules: getSwarmExtraRules,
             optOut: collectOptOut(base),
-            yieldOfficialI18n: base.yieldOfficialI18n !== false,
           })
         : null;
 
@@ -236,7 +235,7 @@
 
     let currentLang = normalize(base.language, 'zh-CN');
     let depth = base.translationDepth === 'keep-terms' ? 'keep-terms' : 'full';
-    let yieldOfficialI18n = base.yieldOfficialI18n !== false;
+    let hostUiTranslation = base.hostUiTranslation !== false;
     let lastEffectiveOfficialYield = '';
     let officialLangObserver = null;
 
@@ -247,7 +246,7 @@
     }
 
     function getEffectiveOfficialYield(cfg = base) {
-      return cfg?.yieldOfficialI18n !== false ? detectOfficialLocale() : '';
+      return cfg?.hostUiTranslation !== false ? detectOfficialLocale() : '';
     }
 
     function applyConfig(nextBase, forceInitial = false) {
@@ -265,25 +264,29 @@
 
       const nextLang = normalize(nextBase?.language, 'zh-CN');
       const nextDepth = nextBase?.translationDepth === 'keep-terms' ? 'keep-terms' : 'full';
-      const nextYieldOfficial = nextBase?.yieldOfficialI18n !== false;
-      const nextEffectiveOfficialYield = nextYieldOfficial ? detectOfficialLocale() : '';
+      const nextHostUiTranslation = nextBase?.hostUiTranslation !== false;
+      const nextEffectiveOfficialYield = nextHostUiTranslation ? detectOfficialLocale() : '';
       const translatorOfficialLocale = domTranslator?.officialHostLocale || '';
       const effectiveYieldChanged =
         nextEffectiveOfficialYield !== lastEffectiveOfficialYield ||
         (Boolean(domTranslator) && nextEffectiveOfficialYield !== translatorOfficialLocale);
-      const yieldPrefChanged = nextYieldOfficial !== yieldOfficialI18n;
-      const officialChanged = effectiveYieldChanged || yieldPrefChanged;
+      const hostUiToggleChanged = nextHostUiTranslation !== hostUiTranslation;
+      const officialChanged = effectiveYieldChanged || hostUiToggleChanged;
       const changed = forceInitial || nextLang !== currentLang || nextDepth !== depth || packChanged || officialChanged;
       currentLang = nextLang;
       depth = nextDepth;
-      yieldOfficialI18n = nextYieldOfficial;
+      hostUiTranslation = nextHostUiTranslation;
       lastEffectiveOfficialYield = nextEffectiveOfficialYield;
 
       if (doc?.documentElement) {
         doc.documentElement.setAttribute('data-ag-cs-lang', currentLang);
       }
       if (changed && domTranslator && doc) {
-        domTranslator.setLanguage(currentLang, doc, packChanged || effectiveYieldChanged, depth, yieldOfficialI18n);
+        if (!hostUiTranslation) {
+          domTranslator.revert(doc);
+        } else {
+          domTranslator.setLanguage(currentLang, doc, packChanged || effectiveYieldChanged || hostUiToggleChanged, depth);
+        }
       }
     }
 
