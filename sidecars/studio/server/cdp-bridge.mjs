@@ -403,7 +403,6 @@ async function detectOfficialHostLocaleViaCdp({
             timedOut = true;
             resolve(null);
           }, remainingMs);
-          timer.unref?.();
         }),
       ]);
       if (!timedOut && typeof res === 'string') {
@@ -540,7 +539,6 @@ async function detectNativeContextRingEnabledViaCdp({
       })();
       const timeoutPromise = new Promise((resolve) => {
         timer = setTimeout(() => resolve('__timeout__'), remainingMs);
-        timer.unref?.();
       });
       const res = await Promise.race([evalPromise, timeoutPromise]);
       if (res === '__timeout__') {
