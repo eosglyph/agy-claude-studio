@@ -3486,8 +3486,126 @@
     rippleMount = state;
   }
 
+  // ── Whitelisted Native Setting Navigation (stepHandler.openSetting) ─────
+  const NATIVE_SETTING_SPECS = Object.freeze({
+    contextUsageIndicatorEnabled: Object.freeze({
+      settingId: 'contextUsageIndicatorEnabled',
+      screen: 'Appearance',
+    }),
+    orchestratorExecutorModel: Object.freeze({
+      settingId: 'orchestratorExecutorModel',
+      screen: 'Models',
+    }),
+  });
+  const SAFE_SETTING_URL_PROTOCOLS = new Set(['http:', 'https:', 'file:', 'vscode-file:']);
+
+  function extractStepOpenSetting(candidate) {
+    if (!candidate || (typeof candidate !== 'object' && typeof candidate !== 'function')) return null;
+    try {
+      const sh = candidate.stepHandler;
+      if (sh && (typeof sh === 'object' || typeof sh === 'function') && typeof sh.openSetting === 'function') {
+        return { handler: sh, openSetting: sh.openSetting };
+      }
+    } catch {}
+    try {
+      if (typeof candidate.openSetting === 'function') {
+        return { handler: candidate, openSetting: candidate.openSetting };
+      }
+    } catch {}
+    return null;
+  }
+
+  function findHostStepOpenSetting(anchorEl) {
+    const direct = extractStepOpenSetting(window);
+    if (direct) return direct;
+
+    const checkFiber = (fiber) => {
+      if (!fiber || typeof fiber !== 'object') return null;
+      const p = fiber.memoizedProps;
+      let found = extractStepOpenSetting(p) || extractStepOpenSetting(p?.value);
+      if (found) return found;
+      let dep = fiber.dependencies?.firstContext;
+      let depGuard = 0;
+      while (dep && depGuard < 24) {
+        found = extractStepOpenSetting(dep.memoizedValue) || extractStepOpenSetting(dep.context?._currentValue);
+        if (found) return found;
+        dep = dep.next;
+        depGuard += 1;
+      }
+      return null;
+    };
+
+    if (anchorEl && typeof anchorEl === 'object') {
+      const fk = Object.keys(anchorEl).find((k) => k.startsWith('__reactFiber$'));
+      let cur = fk ? anchorEl[fk] : null;
+      let hops = 0;
+      while (cur && hops < 80) {
+        const found = checkFiber(cur);
+        if (found) return found;
+        cur = cur.return;
+        hops += 1;
+      }
+    }
+
+    const root = document.getElementById?.('root') || document.body;
+    if (!root || typeof root !== 'object') return null;
+    const rfk = Object.keys(root).find((k) => k.startsWith('__reactContainer$') || k.startsWith('__reactFiber$'));
+    if (!rfk || !root[rfk]) return null;
+    const seen = new Set();
+    const queue = [root[rfk]];
+    let head = 0;
+    while (head < queue.length && seen.size < 8000) {
+      const f = queue[head++];
+      if (!f || seen.has(f)) continue;
+      seen.add(f);
+      const found = checkFiber(f);
+      if (found) return found;
+      if (f.child) queue.push(f.child);
+      if (f.sibling) queue.push(f.sibling);
+    }
+    return null;
+  }
+
+  function openNativeSetting(settingId, anchorEl) {
+    const id = String(settingId || '').trim();
+    const spec = Object.prototype.hasOwnProperty.call(NATIVE_SETTING_SPECS, id)
+      ? NATIVE_SETTING_SPECS[id]
+      : null;
+    if (!spec) return false;
+    const target = findHostStepOpenSetting(anchorEl);
+    if (target) {
+      try {
+        const ret = target.openSetting.call(target.handler, { settingId: spec.settingId });
+        if (ret && typeof ret.catch === 'function') ret.catch(() => {});
+        return true;
+      } catch {}
+    }
+    try {
+      const href = String(window.location?.href || '').trim();
+      if (!href) return false;
+      const parsed = new URL(href);
+      if (!SAFE_SETTING_URL_PROTOCOLS.has(String(parsed.protocol || '').toLowerCase())) return false;
+      parsed.searchParams.set('settingsOpen', 'true');
+      parsed.searchParams.set('settingsScreen', spec.screen);
+      parsed.searchParams.set('settingsSection', spec.settingId);
+      if (typeof window.history?.pushState === 'function') {
+        window.history.pushState(null, '', parsed.toString());
+        if (typeof window.dispatchEvent === 'function' && typeof PopStateEvent === 'function') {
+          window.dispatchEvent(new PopStateEvent('popstate'));
+        }
+        return true;
+      }
+      if (typeof window.location?.assign === 'function') {
+        window.location.assign(parsed.toString());
+        return true;
+      }
+    } catch {}
+    return false;
+  }
+
   return {
     syncWindowUnreadConfig, teardownWindowUnreadBadge, pollUnreadStore,
+    openNativeSetting,
     onUsageCacheResult, teardownUsageCacheBridge, cancelHomeUsageWork, ensurePersistentUsageCacheLoaded, refreshLocalConversationFiles,
     cloudOnlyCascadeIds, MAX_HOME_FULL_STEPS, sameCascadeId, ensureHooks, findCascadeAgentStateProvider,
     unwatchAllAgentStateProviders, unwatchDotOnlyAgentStateProviders, watchAgentStateProvider, resolveTrajectoryPayload,

@@ -503,7 +503,11 @@
         <button type="button" role="tab" class="ag-cs-ctx-tab${runtime.activeHudTab === 'quotas' ? ' is-active' : ''}" data-ctx-tab="quotas">${escapeHtml(ui.tabQuotas || 'Quotas')}</button>
       </div>
       <div class="ag-cs-ctx-body">
-        ${activeFeedback ? `<div class="ag-cs-ctx-quota-hint" role="status" data-kind="${escapeHtml(activeFeedback.kind || 'info')}">${escapeHtml(activeFeedback.text)}</div>` : ''}
+        ${activeFeedback
+          ? activeFeedback.settingId
+            ? `<div class="ag-cs-ctx-quota-hint-row"><div class="ag-cs-ctx-quota-hint" role="status" data-kind="${escapeHtml(activeFeedback.kind || 'info')}">${escapeHtml(activeFeedback.text)}</div><button type="button" class="ag-cs-ctx-setting-link" data-ctx-open-setting="${escapeHtml(activeFeedback.settingId)}">${escapeHtml(activeFeedback.actionLabel || ui.openNativeSettingBtn || 'Open Settings ↗')}</button></div>`
+            : `<div class="ag-cs-ctx-quota-hint" role="status" data-kind="${escapeHtml(activeFeedback.kind || 'info')}">${escapeHtml(activeFeedback.text)}</div>`
+          : ''}
         ${tabBodyHtml}
       </div>
     `;
@@ -598,7 +602,14 @@
             } else if (qRes.status === 'after-turn' || qRes.status === 'enable-indicator' || qRes.status === 'panel-open') {
               const hint = qRes.status === 'after-turn' ? curUi.quotaRefreshAfterTurn :
                 qRes.status === 'enable-indicator' ? curUi.quotaRefreshEnableIndicator : curUi.quotaRefreshPanelOpen;
-              setQuotaFeedback(hint, 'info');
+              if (qRes.status === 'enable-indicator') {
+                setQuotaFeedback(hint, 'info', 10000, {
+                  settingId: 'contextUsageIndicatorEnabled',
+                  actionLabel: curUi.openNativeSettingBtn || 'Open Settings ↗',
+                });
+              } else {
+                setQuotaFeedback(hint, 'info');
+              }
             } else if (qRes.status === 'unavailable') {
               setQuotaFeedback(
                 curUi.quotaRefreshUnavailable || 'Manual refresh is temporarily unavailable; showing local cache',
@@ -653,6 +664,21 @@
               }
             });
           }
+        }
+      });
+    });
+
+    pop.querySelectorAll('button[data-ctx-open-setting]').forEach((btn) => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        ev.preventDefault();
+        const sid = btn.getAttribute('data-ctx-open-setting') || '';
+        if (!sid || typeof runtime.openNativeSetting !== 'function') return;
+        const anchor = card || runtime.openPopoverAnchor || btn;
+        const opened = runtime.openNativeSetting(sid, anchor);
+        if (opened) {
+          clearQuotaFeedback();
+          closeContextPopover();
         }
       });
     });
