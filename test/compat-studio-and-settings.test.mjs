@@ -927,7 +927,7 @@ test('Studio Settings groups and single-open accordion keep exactly one section 
   const subById = Object.fromEntries(api.GROUP_DEFS.map((g) => [g.id, g.subgroups || []]));
   assert.deepEqual(Array.from(byId.translation), ['language', 'translationDepth', 'pluginPageTranslate']);
   assert.deepEqual(Array.from(byId.thought), ['thoughtTranslate', 'thoughtAutoTranslate', 'thoughtAutoExpand']);
-  assert.deepEqual(Array.from(byId.labs), ['sidebarExtensionsSection']);
+  assert.deepEqual(Array.from(byId.labs), ['sidebarExtensionsSection', 'chatFontFamily', 'codeFontFamily']);
   assert.deepEqual(Array.from(byId.basics), ['pinRightPane', 'palette', 'homeLayout']);
   assert.equal(byId.basics[0], 'pinRightPane', 'pinRightPane must be the first item in basics');
   assert.ok(!byId.telemetry.includes('pinRightPane'), 'pinRightPane must no longer be in telemetry');
@@ -940,9 +940,13 @@ test('Studio Settings groups and single-open accordion keep exactly one section 
     assert.ok(!byId.appearance.includes(k), `${k} must no longer be in appearance`);
     assert.ok(!byId.efficiency.includes(k), `${k} must no longer be in efficiency`);
   }
-  for (const k of ['periodicSelector', 'effortSliderStyle', 'effortDockPill', 'orchestratorSwitch', 'orchestratorCompactIcon', 'chatFontFamily', 'codeFontFamily']) {
+  for (const k of ['periodicSelector', 'effortSliderStyle', 'effortDockPill', 'orchestratorSwitch', 'orchestratorCompactIcon']) {
     assert.ok(byId.appearance.includes(k), `${k} must be in appearance`);
     assert.ok(!byId.efficiency.includes(k), `${k} must no longer be in efficiency`);
+  }
+  for (const k of ['sidebarExtensionsSection', 'chatFontFamily', 'codeFontFamily']) {
+    assert.ok(byId.labs.includes(k), `${k} must be in labs`);
+    assert.ok(!byId.appearance.includes(k), `${k} must not be in appearance`);
   }
   for (const k of ['compactChatLayout', 'stepTimelineStyle', 'fileLinkContextMenu', 'compactEnhance', 'compactPreset', 'smartRenameMenu']) {
     assert.ok(byId.efficiency.includes(k), `${k} must be in efficiency`);
@@ -966,6 +970,11 @@ test('Studio Settings groups and single-open accordion keep exactly one section 
     [
       { beforeKey: 'glassEffect', titleKey: 'subSurfaceSkin' },
       { beforeKey: 'periodicSelector', titleKey: 'subModelWidgets' },
+    ]
+  );
+  assert.deepEqual(
+    Array.from(subById.labs).map((s) => ({ beforeKey: s.beforeKey, titleKey: s.titleKey })),
+    [
       { beforeKey: 'chatFontFamily', titleKey: 'subChatTypography' },
     ]
   );

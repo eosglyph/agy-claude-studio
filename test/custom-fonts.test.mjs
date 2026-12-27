@@ -829,8 +829,13 @@ test('Studio UI renders custom font controls in all 5 locales and supports Apply
     assert.ok(Array.isArray(loc.items.codeFontFamily) && loc.items.codeFontFamily[0] && loc.items.codeFontFamily[1], `${lang}: codeFontFamily copy`);
   }
 
-  // Render appearance group in zh-CN with default empty fonts
-  api.setCurrentConfig({ ...cdp.DEFAULT_CONFIG, language: 'zh-CN', chatFontFamily: '', codeFontFamily: '' });
+  // Without receivePrerelease, custom fonts stay tucked behind the Labs gate
+  api.setCurrentConfig({ ...cdp.DEFAULT_CONFIG, receivePrerelease: false, language: 'zh-CN', chatFontFamily: '', codeFontFamily: '' });
+  api.renderForm(api.getCurrentConfig(), { force: true });
+  assert.equal(sections.querySelector('[data-row-key="chatFontFamily"]'), null, 'chatFontFamily must stay behind Labs gate when receivePrerelease is off');
+
+  // Render Labs group in zh-CN with default empty fonts
+  api.setCurrentConfig({ ...cdp.DEFAULT_CONFIG, receivePrerelease: true, language: 'zh-CN', chatFontFamily: '', codeFontFamily: '' });
   api.renderForm(api.getCurrentConfig(), { force: true });
 
   const chatRow = sections.querySelector('[data-row-key="chatFontFamily"]');
@@ -851,7 +856,7 @@ test('Studio UI renders custom font controls in all 5 locales and supports Apply
   chatInput.dispatch('input');
   assert.equal(chatApply.disabled, false);
   assert.equal(chatClear.hidden, false);
-  api.renderForm({ ...cdp.DEFAULT_CONFIG, language: 'zh-CN', chatFontFamily: '', codeFontFamily: 'Other' });
+  api.renderForm({ ...cdp.DEFAULT_CONFIG, receivePrerelease: true, language: 'zh-CN', chatFontFamily: '', codeFontFamily: 'Other' });
   const chatInputAfterPoll = sections.querySelector('[data-row-key="chatFontFamily"]')?.querySelector('input.font-family-input');
   assert.equal(chatInputAfterPoll?.value, '  LXGW WenKai  ');
 
@@ -930,7 +935,7 @@ test('Studio UI renders custom font controls in all 5 locales and supports Apply
   assert.deepEqual(Object.keys(api.getFontDrafts()), [], 'resetStudioUiPreferences clears fontDrafts');
 
   // Render with saved codeFontFamily, then Clear sends '' and restores focus to input
-  api.setCurrentConfig({ ...cdp.DEFAULT_CONFIG, language: 'en', chatFontFamily: 'LXGW WenKai', codeFontFamily: 'Maple Mono NF CN' });
+  api.setCurrentConfig({ ...cdp.DEFAULT_CONFIG, receivePrerelease: true, language: 'en', chatFontFamily: 'LXGW WenKai', codeFontFamily: 'Maple Mono NF CN' });
   api.renderForm(api.getCurrentConfig(), { force: true });
   const codeClear = sections.querySelector('[data-row-key="codeFontFamily"]')?.querySelector('button.font-clear-btn');
   assert.equal(codeClear.hidden, false, 'Clear visible when saved font is non-empty');
@@ -1229,7 +1234,7 @@ test('Studio font combobox fetches lazily, fuzzy-matches comma stacks, ranks mon
   assert.match(controlsCss, /input\.font-family-input\s*\{[^}]*padding:\s*4px 24px 4px 8px;/);
 
   // Initial render does NOT fetch /api/system-fonts (zero startup cost)
-  api.setCurrentConfig({ ...cdp.DEFAULT_CONFIG, language: 'zh-CN', chatFontFamily: '', codeFontFamily: '' });
+  api.setCurrentConfig({ ...cdp.DEFAULT_CONFIG, receivePrerelease: true, language: 'zh-CN', chatFontFamily: '', codeFontFamily: '' });
   api.renderForm(api.getCurrentConfig(), { force: true });
   assert.equal(systemFontFetches, 0, 'must not fetch system fonts before focus/open');
 
@@ -1244,7 +1249,7 @@ test('Studio font combobox fetches lazily, fuzzy-matches comma stacks, ranks mon
   assert.equal(codeDropdown.hidden, false);
 
   // Background polling renderForm must NOT close open dropdown
-  api.renderForm({ ...cdp.DEFAULT_CONFIG, language: 'zh-CN', chatFontFamily: '', codeFontFamily: '' });
+  api.renderForm({ ...cdp.DEFAULT_CONFIG, receivePrerelease: true, language: 'zh-CN', chatFontFamily: '', codeFontFamily: '' });
   assert.equal(codeDropdown.hidden, false, 'polling must not close open dropdown');
 
   // Monospace fonts appear right after top host-default option, with safe preview fontFamily

@@ -567,8 +567,6 @@ test('Sidecar settings UI has 5-locale entries, updated groups, flat sub-rows, a
     'effortDockPill',
     'orchestratorSwitch',
     'orchestratorCompactIcon',
-    'chatFontFamily',
-    'codeFontFamily',
   ]);
   assert.deepEqual(byId.motion, [
     'workingDots',
@@ -608,7 +606,7 @@ test('Sidecar settings UI has 5-locale entries, updated groups, flat sub-rows, a
     'thoughtAutoTranslate',
     'thoughtAutoExpand',
   ]);
-  assert.deepEqual(byId.labs, ['sidebarExtensionsSection']);
+  assert.deepEqual(byId.labs, ['sidebarExtensionsSection', 'chatFontFamily', 'codeFontFamily']);
   assert.equal(api.SUB_ROW_KEYS.size, 0, 'all dependent rows use flat full-width Claude style');
   assert.equal(api.isRowDimmed('compactPreset', { compactEnhance: false }), true);
   assert.equal(api.isRowDimmed('compactPreset', { compactEnhance: true }), false);
@@ -672,16 +670,11 @@ test('Sidecar settings UI has 5-locale entries, updated groups, flat sub-rows, a
   const thoughtCfg = { thoughtTranslate: true, thoughtAutoTranslate: true, thoughtAutoExpand: true };
   assert.equal(api.getGroupBadgeInfo('thought', thoughtCfg, t, false).text, '2/2 on');
   assert.equal(api.getGroupBadgeInfo('thought', { ...thoughtCfg, receivePrerelease: false }, t, false).text, '2/2 on');
-  assert.equal(api.getGroupBadgeInfo('appearance', ALL_OFF_CONFIG, t, false).text, '0/8 on');
+  assert.equal(api.getGroupBadgeInfo('appearance', ALL_OFF_CONFIG, t, false).text, '0/6 on');
   assert.equal(
     api.getGroupBadgeInfo('appearance', { ...ALL_OFF_CONFIG, effortSliderStyle: 'claude', effortAccent: false }, t, false).text,
-    '1/8 on',
+    '1/6 on',
     'Claude effort slider counts as active even when effortAccent is off',
-  );
-  assert.equal(
-    api.getGroupBadgeInfo('appearance', { ...ALL_OFF_CONFIG, chatFontFamily: 'LXGW WenKai', codeFontFamily: 'Maple Mono NF CN' }, t, false).text,
-    '2/8 on',
-    'non-empty custom fonts count as active in appearance badge',
   );
   assert.equal(api.getGroupBadgeInfo('motion', ALL_OFF_CONFIG, t, false).text, '0/5 on');
   assert.equal(
@@ -730,7 +723,7 @@ test('Sidecar settings UI has 5-locale entries, updated groups, flat sub-rows, a
     'all 4 enabled context menus count as 1 composite item',
   );
   assert.equal(api.getGroupBadgeInfo('thought', ALL_OFF_CONFIG, t, false).text, '0/2 on');
-  assert.equal(api.getGroupBadgeInfo('labs', ALL_OFF_CONFIG, t, false).text, '1');
+  assert.equal(api.getGroupBadgeInfo('labs', ALL_OFF_CONFIG, t, false).text, '3');
   for (const lang of ['zh-CN', 'zh-TW', 'yue', 'en', 'ja']) {
     const loc = api.TEXTS[lang];
     assert.ok(loc.grpThought, `${lang} must define grpThought`);

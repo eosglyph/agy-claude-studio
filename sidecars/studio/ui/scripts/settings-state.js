@@ -131,11 +131,10 @@
         id: 'appearance',
         iconKey: 'appearance',
         titleKey: 'grpAppearance',
-        keys: ['glassEffect', 'sidebarGlassOpacity', 'composerRestyle', 'sidebarRestyle', 'periodicSelector', 'effortSliderStyle', 'effortDockPill', 'orchestratorSwitch', 'orchestratorCompactIcon', 'chatFontFamily', 'codeFontFamily'],
+        keys: ['glassEffect', 'sidebarGlassOpacity', 'composerRestyle', 'sidebarRestyle', 'periodicSelector', 'effortSliderStyle', 'effortDockPill', 'orchestratorSwitch', 'orchestratorCompactIcon'],
         subgroups: [
           { beforeKey: 'glassEffect', titleKey: 'subSurfaceSkin' },
           { beforeKey: 'periodicSelector', titleKey: 'subModelWidgets' },
-          { beforeKey: 'chatFontFamily', titleKey: 'subChatTypography' },
         ],
       },
       {
@@ -176,7 +175,10 @@
         id: 'labs',
         iconKey: 'labs',
         titleKey: 'grpLabs',
-        keys: ['sidebarExtensionsSection'],
+        keys: ['sidebarExtensionsSection', 'chatFontFamily', 'codeFontFamily'],
+        subgroups: [
+          { beforeKey: 'chatFontFamily', titleKey: 'subChatTypography' },
+        ],
       },
       {
         id: 'fineTune',
