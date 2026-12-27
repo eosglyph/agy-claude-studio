@@ -4,13 +4,27 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import vm from 'node:vm';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
+const cdp = require('../src/cdp.js');
 const i18nCore = require('../src/i18n-core.js');
 const i18nLocales = require('../src/i18n-locales.js');
 const i18nSync = require('../src/i18n-sync.js');
 const sidecarCore = require('../src/sidecar-core.js');
+import { readStudioHtml } from '../sidecars/studio/server/html-bundle.mjs';
+import {
+  getStudioStatus,
+  applyConfigUpdate,
+  resetStudioConfig,
+  resetOfficialI18nStartupState,
+} from '../sidecars/studio/server/studio-status.mjs';
+import {
+  detectOfficialHostLocaleViaCdp,
+  normalizeDetectedOfficialLocale,
+  clearOfficialHostLocaleCache,
+} from '../sidecars/studio/server/cdp-bridge.mjs';
 
 function createMiniDom() {
   const FILTER_ACCEPT = 1;
@@ -2461,4 +2475,885 @@ test('P1-R1 & P2-R1: fast en -> ja -> en bounce self-heals in Swarm and main run
     globalThis.__agCsI18nCore = prevCore;
     globalThis.__agCsLocales = prevLocales;
   }
+});
+
+test('hostUiTranslation: i18n-core always yields to official non-English host, clears stale CJK on non-CJK yield, and reverts safely', () => {
+  const dom = createMiniDom();
+  const { doc, makeEl, NodeFilter } = dom;
+  const prevNF = globalThis.NodeFilter;
+  const prevMO = globalThis.MutationObserver;
+  const observers = [];
+
+  class YieldMO {
+    constructor(cb) {
+      this.cb = cb;
+      this.active = false;
+      observers.push(this);
+    }
+    observe() { this.active = true; }
+    disconnect() { this.active = false; }
+    takeRecords() { return []; }
+    trigger(recs = []) { if (this.active) this.cb(recs); }
+  }
+
+  globalThis.NodeFilter = NodeFilter;
+  globalThis.MutationObserver = YieldMO;
+  doc.defaultView.MutationObserver = YieldMO;
+
+  let hostUiLang = 'en';
+  doc.documentElement.setAttribute('lang', 'en');
+  doc.defaultView.chrome = {
+    i18n: {
+      getUILanguage: () => hostUiLang,
+      getMessage: (id) => String(id || ''),
+    },
+  };
+
+  try {
+    const btn = makeEl('button', { text: 'Preferences' });
+    doc.body.append(btn);
+
+    const translator = i18nCore.createDomTranslator((lang) => i18nLocales.resolveLocaleBundle(lang));
+    // 1. On English host, translating zh-CN sets data-ag-cs-cjk and translates DOM
+    translator.setLanguage('zh-CN', doc);
+    assert.equal(btn.textContent, '偏好设置');
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-cjk'), '1');
+
+    // 2. Switching official host to non-CJK ('fr') always yields and clears stale data-ag-cs-cjk
+    hostUiLang = 'fr';
+    doc.documentElement.setAttribute('lang', 'fr');
+    translator.setLanguage('zh-CN', doc, true);
+    assert.equal(translator.yieldedToOfficial, true);
+    assert.equal(translator.officialHostLocale, 'fr');
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-i18n-yield'), 'fr');
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-cjk'), null, 'non-CJK official yield must clear stale data-ag-cs-cjk');
+    assert.equal(doc.documentElement.getAttribute('lang'), 'fr');
+    assert.equal(btn.textContent, 'Preferences');
+
+    // 3. Switching official host to CJK ('ja') yields and preserves html[lang]='ja'
+    hostUiLang = 'ja';
+    doc.documentElement.setAttribute('lang', 'ja');
+    translator.setLanguage('zh-CN', doc, true);
+    assert.equal(translator.officialHostLocale, 'ja');
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-i18n-yield'), 'ja');
+    assert.equal(doc.documentElement.getAttribute('lang'), 'ja');
+
+    // 4. Reverting while official host is active clears data-ag-cs-i18n-yield without clobbering html[lang]
+    translator.revert(doc);
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-i18n-yield'), null);
+    assert.equal(doc.documentElement.getAttribute('lang'), 'ja');
+
+    // 5. Switching official host back to English resumes zh-CN translation cleanly
+    hostUiLang = 'en';
+    doc.documentElement.setAttribute('lang', 'en');
+    translator.setLanguage('zh-CN', doc, true);
+    assert.equal(btn.textContent, '偏好设置');
+    assert.equal(translator.yieldedToOfficial, false);
+
+    translator.destroy();
+  } finally {
+    globalThis.NodeFilter = prevNF;
+    globalThis.MutationObserver = prevMO;
+  }
+});
+
+test('hostUiTranslation live hot-toggle in main window (theme.js + dock.js observer) gates host DOM, preserves official yield, and has zero observer loop', () => {
+  const dom = createMiniDom();
+  const { doc, makeEl, NodeFilter } = dom;
+  doc.hidden = false;
+  doc.readyState = 'complete';
+  doc.title = 'Antigravity';
+  doc.addEventListener = () => {};
+  doc.removeEventListener = () => {};
+  doc.getElementById = (id) => doc.querySelector(`#${id}`);
+  doc.createElement = (tag) => {
+    const el = makeEl(tag);
+    el.style = { setProperty() {}, getPropertyValue() { return ''; }, removeProperty() {} };
+    el.remove = () => {
+      if (el.parentElement) {
+        const idx = el.parentElement.childNodes.indexOf(el);
+        if (idx >= 0) el.parentElement.childNodes.splice(idx, 1);
+        el.parentElement = null;
+        el.parentNode = null;
+      }
+      el.isConnected = false;
+    };
+    return el;
+  };
+  doc.documentElement.setAttribute('lang', 'en');
+  doc.body.classList = {
+    contains: (c) => c === 'dark',
+    add: () => {},
+    remove: () => {},
+    toggle: () => false,
+  };
+  doc.documentElement.classList = {
+    contains: () => false,
+    add: () => {},
+    remove: () => {},
+    toggle: () => false,
+  };
+  doc.documentElement.style = { setProperty() {}, getPropertyValue() { return ''; }, removeProperty() {} };
+  doc.head = makeEl('head');
+  doc.documentElement.append(doc.head);
+
+  const btn = makeEl('button', { text: 'Preferences' });
+  const badge = makeEl('span', { text: 'Needs review' });
+  doc.body.append(btn, badge);
+
+  const observers = [];
+  class MainMO {
+    constructor(cb) {
+      this.cb = cb;
+      this.active = false;
+      this.targets = [];
+      observers.push(this);
+    }
+    observe(target, opts) {
+      this.active = true;
+      this.targets.push({ target, filter: opts?.attributeFilter || null });
+    }
+    disconnect() {
+      this.active = false;
+    }
+    takeRecords() { return []; }
+    trigger(recs = []) { if (this.active) this.cb(recs); }
+  }
+
+  let hostUiLang = 'en';
+  const sandbox = {
+    document: doc,
+    NodeFilter,
+    MutationObserver: MainMO,
+    ResizeObserver: class { observe() {} disconnect() {} },
+    location: { protocol: 'file:', pathname: '/workbench.html', href: 'file:///workbench.html', origin: 'null', search: '' },
+    chrome: {
+      i18n: {
+        getUILanguage: () => hostUiLang,
+        getMessage: (id) => String(id || ''),
+      },
+    },
+    localStorage: {
+      _map: new Map(),
+      getItem(k) { return this._map.has(k) ? this._map.get(k) : null; },
+      setItem(k, v) { this._map.set(k, String(v)); },
+      removeItem(k) { this._map.delete(k); },
+    },
+    getComputedStyle: () => ({ display: 'block', visibility: 'visible', backgroundColor: 'rgb(24, 24, 27)', color: 'rgb(236, 238, 242)', getPropertyValue: () => '' }),
+    requestAnimationFrame: (fn) => { fn(0); return 1; },
+    cancelAnimationFrame: () => {},
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    setInterval: () => 1,
+    clearInterval: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    Math, Date, JSON, Map, Set, WeakMap, Array, Object, String, Number, Boolean, Promise, RegExp, Symbol, Uint8Array, Float32Array, Intl,
+    encodeURIComponent,
+    console,
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  doc.defaultView = sandbox;
+
+  const baseCfg = {
+    ...cdp.DEFAULT_CONFIG,
+    language: 'zh-CN',
+    hostUiTranslation: false,
+    mascot: 'off',
+    pinRightPane: 'off',
+    usageStatsEnabled: false,
+    homeRipple: false,
+    workingDots: false,
+    smoothCaret: false,
+  };
+
+  try {
+    // 1. Start with hostUiTranslation=false on English host -> NO host DOM injection, data-ag-cs-lang still 'zh-CN'
+    const res = vm.runInNewContext(cdp.buildInjectExpression(baseCfg), sandbox);
+    assert.equal(res.status, 'ok');
+    assert.equal(btn.textContent, 'Preferences', 'hostUiTranslation=false must skip host DOM translation even on English host');
+    assert.equal(badge.textContent, 'Needs review');
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-lang'), 'zh-CN');
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-cjk'), '1');
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-i18n-yield'), null);
+
+    const origSetLanguage = sandbox.__agCsI18n.setLanguage;
+    const origRevert = sandbox.__agCsI18n.revert;
+    let translatorCalls = 0;
+    sandbox.__agCsI18n.setLanguage = (...args) => { translatorCalls += 1; return origSetLanguage(...args); };
+    sandbox.__agCsI18n.revert = (...args) => { translatorCalls += 1; return origRevert(...args); };
+
+    const hostThemeObs = observers.find(
+      (o) => o.active && o.targets.some((t) => t.target === doc.documentElement && t.filter?.includes('lang'))
+    );
+    assert.ok(hostThemeObs, 'dock.js hostThemeObserver must observe documentElement lang');
+
+    // 2. Live toggle hostUiTranslation -> true on English host via RendererConfigDeltaV1 (omitted default = true)
+    const codeHash = sandbox.__agClaudeStudio.codeHash;
+    const deltaTrue = cdp.buildRendererConfigDelta({ ...baseCfg, hostUiTranslation: true }, codeHash);
+    assert.equal(Object.hasOwn(deltaTrue, 'hostUiTranslation'), false, 'default hostUiTranslation=true must add +0 B to delta');
+    assert.equal(sandbox.__agClaudeStudio.refreshDelta(deltaTrue), true);
+    assert.equal(translatorCalls, 1);
+    assert.equal(btn.textContent, '偏好设置');
+    assert.equal(badge.textContent, '待审核');
+
+    // 3. Official host switches en -> zh-CN while hostUiTranslation=true -> STILL yields automatically!
+    hostUiLang = 'zh-CN';
+    doc.documentElement.setAttribute('lang', 'zh-CN');
+    translatorCalls = 0;
+    hostThemeObs.trigger([{ type: 'attributes', target: doc.documentElement, attributeName: 'lang' }]);
+    assert.equal(translatorCalls, 1);
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-i18n-yield'), 'zh-CN');
+    assert.equal(sandbox.__agCsI18n.yieldedToOfficial, true);
+    assert.equal(btn.textContent, 'Preferences');
+    assert.equal(doc.documentElement.getAttribute('lang'), 'zh-CN');
+
+    // Firing observer repeatedly while yielded -> ZERO re-trigger loop
+    translatorCalls = 0;
+    for (let i = 0; i < 5; i += 1) {
+      hostThemeObs.trigger([{ type: 'attributes', target: doc.documentElement, attributeName: 'lang' }]);
+    }
+    assert.equal(translatorCalls, 0, 'hostThemeObserver must NOT loop when yielded with hostUiTranslation=true');
+
+    // 4. Live toggle hostUiTranslation -> false on official zh-CN host: clears yield attr, preserves official html[lang] & CJK attr
+    const deltaFalse = cdp.buildRendererConfigDelta({ ...baseCfg, hostUiTranslation: false }, codeHash);
+    assert.equal(deltaFalse.hostUiTranslation, false);
+    assert.equal(sandbox.__agClaudeStudio.refreshDelta(deltaFalse), true);
+    assert.equal(translatorCalls, 1);
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-i18n-yield'), null);
+    assert.equal(doc.documentElement.getAttribute('lang'), 'zh-CN', 'hostUiTranslation=false must never clobber official host html[lang]');
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-cjk'), '1');
+
+    // Firing observer repeatedly while hostUiTranslation=false on zh-CN host -> ZERO re-trigger loop!
+    translatorCalls = 0;
+    for (let i = 0; i < 5; i += 1) {
+      hostThemeObs.trigger([{ type: 'attributes', target: doc.documentElement, attributeName: 'lang' }]);
+    }
+    assert.equal(translatorCalls, 0, 'hostThemeObserver must NOT loop when hostUiTranslation=false on official non-English host');
+
+    // 5. Manually toggle hostUiTranslation -> true on official zh-CN host -> STILL yields! Then host switches back to en -> resumes!
+    assert.equal(sandbox.__agClaudeStudio.refreshDelta(deltaTrue), true);
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-i18n-yield'), 'zh-CN');
+    assert.equal(sandbox.__agCsI18n.yieldedToOfficial, true);
+    assert.equal(btn.textContent, 'Preferences');
+
+    hostUiLang = 'en';
+    doc.documentElement.setAttribute('lang', 'en');
+    hostThemeObs.trigger([{ type: 'attributes', target: doc.documentElement, attributeName: 'lang' }]);
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-i18n-yield'), null);
+    assert.equal(sandbox.__agCsI18n.yieldedToOfficial, false);
+    assert.equal(btn.textContent, '偏好设置');
+
+    // 6. Destroy cleans up cleanly
+    sandbox.__agClaudeStudio.destroy();
+    assert.equal(btn.textContent, 'Preferences');
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-i18n-yield'), null);
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-cjk'), null);
+  } finally {
+    try { sandbox.__agClaudeStudio?.destroy(); } catch {}
+  }
+});
+
+test('hostUiTranslation live hot-toggle in Swarm mountSidecar (sidecar-core.js) with refreshDelta has zero officialLangObserver loop', () => {
+  const dom = createMiniDom();
+  const { doc, makeEl, NodeFilter } = dom;
+  const prevWin = globalThis.window;
+  const prevDoc = globalThis.document;
+  const prevNF = globalThis.NodeFilter;
+  const prevMO = globalThis.MutationObserver;
+  const prevCore = globalThis.__agCsI18nCore;
+  const prevLocales = globalThis.__agCsLocales;
+
+  const langObservers = [];
+  class SidecarMO {
+    constructor(cb) {
+      this.cb = cb;
+      this.active = false;
+      this.target = null;
+      this.filter = null;
+      langObservers.push(this);
+    }
+    observe(target, opts) {
+      this.active = true;
+      this.target = target;
+      this.filter = opts?.attributeFilter || null;
+    }
+    disconnect() { this.active = false; }
+    takeRecords() { return []; }
+    trigger(recs = []) { if (this.active) this.cb(recs); }
+  }
+
+  let hostUiLang = 'en';
+  doc.documentElement.setAttribute('lang', 'en');
+  const mockWin = {
+    location: { href: 'plugin://swarm--board-host-toggle/' },
+    chrome: {
+      i18n: {
+        getUILanguage: () => hostUiLang,
+        getMessage: (id) => String(id || ''),
+      },
+    },
+  };
+  doc.defaultView = mockWin;
+  mockWin.MutationObserver = SidecarMO;
+
+  globalThis.window = mockWin;
+  globalThis.document = doc;
+  globalThis.NodeFilter = NodeFilter;
+  globalThis.MutationObserver = SidecarMO;
+  globalThis.__agCsI18nCore = i18nCore;
+  globalThis.__agCsLocales = i18nLocales;
+
+  const decodeDelta = (_prev, wire, expectedHash) => {
+    if (!wire || wire._d !== 1 || wire.codeHash !== expectedHash) return null;
+    return { ...cdp.RENDERER_DEFAULTS, ...wire, codeHash: expectedHash };
+  };
+
+  try {
+    const btn = makeEl('button', { text: 'Preferences' });
+    doc.body.append(btn);
+
+    const api = sidecarCore.mountSidecar(
+      { ...cdp.RENDERER_DEFAULTS, language: 'zh-CN', hostUiTranslation: false, codeHash: 'h-host-toggle' },
+      decodeDelta
+    );
+    assert.equal(btn.textContent, 'Preferences', 'hostUiTranslation=false skips Swarm DOM translation on English host');
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-lang'), 'zh-CN');
+
+    const rootLangObs = langObservers.find((o) => o.active && o.target === doc.documentElement && o.filter?.includes('lang'));
+    assert.ok(rootLangObs);
+
+    const origSetLang = mockWin.__agCsI18n.setLanguage;
+    const origRevert = mockWin.__agCsI18n.revert;
+    let calls = 0;
+    mockWin.__agCsI18n.setLanguage = (...args) => { calls += 1; return origSetLang(...args); };
+    mockWin.__agCsI18n.revert = (...args) => { calls += 1; return origRevert(...args); };
+
+    // Toggle ON via refreshDelta on English host -> translates immediately
+    const deltaTrue = cdp.buildRendererConfigDelta({ ...cdp.DEFAULT_CONFIG, language: 'zh-CN', hostUiTranslation: true }, 'h-host-toggle');
+    assert.equal(api.refreshDelta(deltaTrue), true);
+    assert.equal(calls, 1);
+    assert.equal(btn.textContent, '偏好设置');
+
+    // Switch official host to 'fr' while ON -> yields & clears stale data-ag-cs-cjk
+    hostUiLang = 'fr';
+    doc.documentElement.setAttribute('lang', 'fr');
+    calls = 0;
+    rootLangObs.trigger([{ type: 'attributes', target: doc.documentElement, attributeName: 'lang' }]);
+    assert.equal(calls, 1);
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-i18n-yield'), 'fr');
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-cjk'), null);
+    assert.equal(btn.textContent, 'Preferences');
+
+    // Toggle OFF via refreshDelta on 'fr' host -> clears yield attr, preserves html[lang]='fr', ZERO observer loop
+    const deltaFalse = cdp.buildRendererConfigDelta({ ...cdp.DEFAULT_CONFIG, language: 'zh-CN', hostUiTranslation: false }, 'h-host-toggle');
+    assert.equal(api.refreshDelta(deltaFalse), true);
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-i18n-yield'), null);
+    assert.equal(doc.documentElement.getAttribute('lang'), 'fr');
+
+    calls = 0;
+    for (let i = 0; i < 5; i += 1) {
+      rootLangObs.trigger([{ type: 'attributes', target: doc.documentElement, attributeName: 'lang' }]);
+    }
+    assert.equal(calls, 0, 'officialLangObserver must NOT loop when hostUiTranslation=false');
+
+    api.destroy();
+    assert.equal(rootLangObs.active, false);
+    assert.equal(doc.documentElement.getAttribute('lang'), 'fr');
+  } finally {
+    globalThis.window = prevWin;
+    globalThis.document = prevDoc;
+    globalThis.NodeFilter = prevNF;
+    globalThis.MutationObserver = prevMO;
+    globalThis.__agCsI18nCore = prevCore;
+    globalThis.__agCsLocales = prevLocales;
+  }
+});
+
+test('Sidecar startup official i18n detection auto-disables hostUiTranslation once, respects user re-enable, and honors write locks', async () => {
+  // 1. Unit check for normalizeDetectedOfficialLocale & detectOfficialHostLocaleViaCdp
+  assert.equal(normalizeDetectedOfficialLocale('zh-CN'), 'zh-CN');
+  assert.equal(normalizeDetectedOfficialLocale('ja'), 'ja');
+  assert.equal(normalizeDetectedOfficialLocale('en-US'), '');
+  assert.equal(normalizeDetectedOfficialLocale('en'), '');
+  assert.equal(normalizeDetectedOfficialLocale('bad locale!'), '');
+
+  let closed = 0;
+  const mockCdp = {
+    isAntigravityPageTarget: () => true,
+    CdpSession: {
+      connect: async () => ({
+        evaluate: async () => 'zh-CN',
+        close: () => { closed += 1; },
+      }),
+    },
+  };
+  clearOfficialHostLocaleCache();
+  const cdpDetected = await detectOfficialHostLocaleViaCdp({
+    cdpClient: mockCdp,
+    pages: [{ webSocketDebuggerUrl: 'ws://127.0.0.1:9222/page/1', type: 'page', url: 'file:///workbench.html' }],
+  });
+  assert.equal(cdpDetected, 'zh-CN');
+  assert.equal(closed, 1);
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-cs-host-i18n-status-'));
+  const cfgPath = path.join(tmpDir, 'config.json');
+  try {
+    // 2. Startup auto-disable persists hostUiTranslation=false once (preserving unknown keys) and triggers live refresh
+    fs.writeFileSync(
+      cfgPath,
+      JSON.stringify({ ...cdp.DEFAULT_CONFIG, hostUiTranslation: true, customKeepKey: 'keep-me' }, null, 2),
+      'utf8'
+    );
+    resetOfficialI18nStartupState();
+    let refreshCount = 0;
+    const st1 = await getStudioStatus({
+      configPath: cfgPath,
+      canCommit: () => true,
+      checkGenerationDriftFn: () => false,
+      detectOfficialHostLocaleFn: async () => 'zh-CN',
+      injectOnceFn: async () => { refreshCount += 1; },
+    });
+    assert.equal(st1.officialHostLocale, 'zh-CN');
+    assert.equal(st1.officialI18nAutoDisabled, true);
+    assert.equal(st1.config.hostUiTranslation, false);
+    assert.equal(refreshCount, 1);
+    const saved1 = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    assert.equal(saved1.hostUiTranslation, false);
+    assert.equal(saved1.customKeepKey, 'keep-me', 'auto-disable must preserve unknown config keys');
+
+    // 3. User manually re-enables hostUiTranslation=true via applyConfigUpdate -> status must NOT flip it back off!
+    const upd = await applyConfigUpdate(
+      { key: 'hostUiTranslation', value: true },
+      { configPath: cfgPath, canCommit: () => true }
+    );
+    assert.equal(upd.ok, true);
+    assert.equal(upd.config.hostUiTranslation, true);
+
+    const st2 = await getStudioStatus({
+      configPath: cfgPath,
+      canCommit: () => true,
+      checkGenerationDriftFn: () => false,
+      detectOfficialHostLocaleFn: async () => 'zh-CN',
+      injectOnceFn: async () => { refreshCount += 1; },
+    });
+    assert.equal(st2.officialHostLocale, 'zh-CN');
+    assert.equal(st2.officialI18nAutoDisabled, false);
+    assert.equal(st2.config.hostUiTranslation, true, 'must NOT fight user after manual re-enable');
+    assert.equal(refreshCount, 1);
+
+    // 4. Write lock (restart_required / canCommit=false / generation drift) must NEVER write config.json
+    resetOfficialI18nStartupState();
+    const stLockedUpgrade = await getStudioStatus({
+      configPath: cfgPath,
+      upgradeState: { phase: 'restart_required', restartRequired: true, runningVersion: cdp.PLUGIN_VERSION },
+      detectOfficialHostLocaleFn: async () => 'zh-CN',
+      injectOnceFn: async () => { refreshCount += 1; },
+    });
+    assert.equal(stLockedUpgrade.officialI18nAutoDisabled, false);
+    assert.equal(JSON.parse(fs.readFileSync(cfgPath, 'utf8')).hostUiTranslation, true);
+
+    const stLockedCanCommit = await getStudioStatus({
+      configPath: cfgPath,
+      canCommit: () => false,
+      checkGenerationDriftFn: () => false,
+      detectOfficialHostLocaleFn: async () => 'zh-CN',
+      injectOnceFn: async () => { refreshCount += 1; },
+    });
+    assert.equal(stLockedCanCommit.officialHostLocale, 'zh-CN');
+    assert.equal(stLockedCanCommit.officialI18nAutoDisabled, false);
+    assert.equal(JSON.parse(fs.readFileSync(cfgPath, 'utf8')).hostUiTranslation, true, 'canCommit=false must block startup auto-disable write');
+
+    const stLockedDrift = await getStudioStatus({
+      configPath: cfgPath,
+      canCommit: () => true,
+      checkGenerationDriftFn: () => true,
+      detectOfficialHostLocaleFn: async () => 'zh-CN',
+      injectOnceFn: async () => { refreshCount += 1; },
+    });
+    assert.equal(stLockedDrift.officialI18nAutoDisabled, false);
+    assert.equal(JSON.parse(fs.readFileSync(cfgPath, 'utf8')).hostUiTranslation, true, 'generation drift must block startup auto-disable write');
+
+    // 5. resetStudioConfig clears startup guard so a fresh auto-disable can run cleanly on next status poll
+    const resetRes = await resetStudioConfig({ configPath: cfgPath, canCommit: () => true });
+    assert.equal(resetRes.ok, true);
+    assert.equal(resetRes.config.hostUiTranslation, true);
+    const stAfterReset = await getStudioStatus({
+      configPath: cfgPath,
+      canCommit: () => true,
+      checkGenerationDriftFn: () => false,
+      detectOfficialHostLocaleFn: async () => 'ja',
+      injectOnceFn: async () => { refreshCount += 1; },
+    });
+    assert.equal(stAfterReset.officialHostLocale, 'ja');
+    assert.equal(stAfterReset.officialI18nAutoDisabled, true);
+    assert.equal(stAfterReset.config.hostUiTranslation, false);
+
+    // 6. P1-1 regression: two concurrent /api/status calls on startup must BOTH return hostUiTranslation=false + officialI18nAutoDisabled=true
+    fs.writeFileSync(cfgPath, JSON.stringify({ ...cdp.DEFAULT_CONFIG, language: 'zh-CN', hostUiTranslation: true }, null, 2), 'utf8');
+    resetOfficialI18nStartupState();
+    let concurrentRefreshCount = 0;
+    const [r1, r2] = await Promise.all([
+      getStudioStatus({
+        configPath: cfgPath,
+        canCommit: () => true,
+        checkGenerationDriftFn: () => false,
+        detectOfficialHostLocaleFn: async () => {
+          await new Promise((r) => setTimeout(r, 25));
+          return 'zh-CN';
+        },
+        injectOnceFn: async () => {
+          concurrentRefreshCount += 1;
+          await new Promise((r) => setTimeout(r, 15));
+        },
+      }),
+      getStudioStatus({
+        configPath: cfgPath,
+        canCommit: () => true,
+        checkGenerationDriftFn: () => false,
+        detectOfficialHostLocaleFn: async () => {
+          await new Promise((r) => setTimeout(r, 30));
+          return 'zh-CN';
+        },
+        injectOnceFn: async () => {
+          concurrentRefreshCount += 1;
+        },
+      }),
+    ]);
+    assert.equal(concurrentRefreshCount, 1, 'concurrent startup status calls must auto-disable once');
+    assert.equal(r1.config.hostUiTranslation, false);
+    assert.equal(r1.officialI18nAutoDisabled, true);
+    assert.equal(r2.config.hostUiTranslation, false, 'concurrent second /api/status must not return stale hostUiTranslation=true');
+    assert.equal(r2.officialI18nAutoDisabled, true);
+
+    // 7. P2-1 regression: language='en' must NOT auto-disable or mutate config.json on official non-English host
+    fs.writeFileSync(cfgPath, JSON.stringify({ ...cdp.DEFAULT_CONFIG, language: 'en', hostUiTranslation: true }, null, 2), 'utf8');
+    resetOfficialI18nStartupState();
+    let enRefreshCount = 0;
+    const stEn = await getStudioStatus({
+      configPath: cfgPath,
+      canCommit: () => true,
+      checkGenerationDriftFn: () => false,
+      detectOfficialHostLocaleFn: async () => 'zh-CN',
+      injectOnceFn: async () => { enRefreshCount += 1; },
+    });
+    assert.equal(stEn.officialHostLocale, 'zh-CN');
+    assert.equal(stEn.officialI18nAutoDisabled, false);
+    assert.equal(stEn.config.hostUiTranslation, true);
+    assert.equal(enRefreshCount, 0);
+    assert.equal(JSON.parse(fs.readFileSync(cfgPath, 'utf8')).hostUiTranslation, true, 'language=en must never mutate config.json');
+
+    // 8. P1-2 regression: auxiliary loopback page returning '' before workbench file:// page returning 'zh-CN' + shared deadline across hung targets
+    const evaluatedOrder = [];
+    const multiTargetCdp = {
+      isAntigravityPageTarget: () => true,
+      CdpSession: {
+        connect: async (wsUrl) => ({
+          evaluate: async () => {
+            evaluatedOrder.push(wsUrl);
+            return wsUrl.includes('workbench') ? 'zh-CN' : '';
+          },
+          close: () => {},
+        }),
+      },
+    };
+    const multiDetected = await detectOfficialHostLocaleViaCdp({
+      cdpClient: multiTargetCdp,
+      pages: [
+        { webSocketDebuggerUrl: 'ws://127.0.0.1:9222/aux', type: 'iframe', url: 'http://127.0.0.1:8080/c/12345678-1234-1234-1234-1234567890ab' },
+        { webSocketDebuggerUrl: 'ws://127.0.0.1:9222/workbench', type: 'page', url: 'file:///workbench.html' },
+      ],
+    });
+    assert.equal(multiDetected, 'zh-CN');
+    assert.equal(evaluatedOrder[0], 'ws://127.0.0.1:9222/workbench', 'file:// workbench target must be prioritized first');
+
+    const nonFileMultiCdp = {
+      isAntigravityPageTarget: () => true,
+      CdpSession: {
+        connect: async (wsUrl) => ({
+          evaluate: async () => (wsUrl.endsWith('/2') ? 'ja' : ''),
+          close: () => {},
+        }),
+      },
+    };
+    const secondTargetDetected = await detectOfficialHostLocaleViaCdp({
+      cdpClient: nonFileMultiCdp,
+      pages: [
+        { webSocketDebuggerUrl: 'ws://127.0.0.1:9222/1', type: 'page', url: 'http://127.0.0.1:8080/a' },
+        { webSocketDebuggerUrl: 'ws://127.0.0.1:9222/2', type: 'page', url: 'http://127.0.0.1:8080/b' },
+      ],
+    });
+    assert.equal(secondTargetDetected, 'ja', 'must not break early on empty string from first target');
+
+    let hangConnects = 0;
+    const hungCdp = {
+      isAntigravityPageTarget: () => true,
+      CdpSession: {
+        connect: async () => {
+          hangConnects += 1;
+          return new Promise(() => {});
+        },
+      },
+    };
+    const t0 = Date.now();
+    const hungRes = await detectOfficialHostLocaleViaCdp({
+      cdpClient: hungCdp,
+      timeoutMs: 120,
+      pages: [
+        { webSocketDebuggerUrl: 'ws://127.0.0.1:9222/h1', type: 'page', url: 'file:///1.html' },
+        { webSocketDebuggerUrl: 'ws://127.0.0.1:9222/h2', type: 'page', url: 'file:///2.html' },
+        { webSocketDebuggerUrl: 'ws://127.0.0.1:9222/h3', type: 'page', url: 'file:///3.html' },
+      ],
+    });
+    const elapsed = Date.now() - t0;
+    assert.equal(hungRes, '');
+    assert.equal(hangConnects, 1, 'shared deadline must stop after first target consumes budget');
+    assert.ok(elapsed < 280, `shared deadline must stay bounded (got ${elapsed}ms)`);
+  } finally {
+    resetOfficialI18nStartupState();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('hostUiTranslation config schema, RendererConfigDeltaV1 budget, and Studio Settings form & explicit notices', () => {
+  assert.equal(cdp.DEFAULT_CONFIG.hostUiTranslation, true);
+  assert.equal(cdp.CONFIG_VALIDATORS.hostUiTranslation, 'boolean');
+  assert.equal(cdp.validateConfigSetting('hostUiTranslation', true), true);
+  assert.equal(cdp.validateConfigSetting('hostUiTranslation', false), true);
+  assert.equal(cdp.validateConfigSetting('hostUiTranslation', 'yes'), false);
+  assert.equal(cdp.sanitizeConfig({ hostUiTranslation: false }).hostUiTranslation, false);
+  assert.equal(cdp.sanitizeConfig({ hostUiTranslation: 'bad' }).hostUiTranslation, true);
+
+  // Delta budget: +0 B when default true, tiny and well below 3072 B when false
+  const defaultScript = cdp.buildConfigScriptExpression(cdp.DEFAULT_CONFIG, 'hash-test');
+  const falseScript = cdp.buildConfigScriptExpression({ ...cdp.DEFAULT_CONFIG, hostUiTranslation: false }, 'hash-test');
+  const defaultBytes = Buffer.byteLength(defaultScript, 'utf8');
+  const falseBytes = Buffer.byteLength(falseScript, 'utf8');
+  assert.ok(!defaultScript.includes('hostUiTranslation'), 'default hostUiTranslation=true must not appear in delta script');
+  assert.ok(falseScript.includes('"hostUiTranslation":false'), 'hostUiTranslation=false must serialize in delta script');
+  assert.ok(falseBytes > defaultBytes && falseBytes < cdp.CONFIG_SCRIPT_BUDGET_BYTES, `expected ${defaultBytes} < ${falseBytes} < ${cdp.CONFIG_SCRIPT_BUDGET_BYTES}`);
+
+  // Studio HTML rendering check for isSwitchChecked, ordering, explicit notices, and 5-locale labels
+  const studioHtml = readStudioHtml();
+  const scriptMatch = studioHtml.match(/<script>([\s\S]*)<\/script>/);
+  assert.ok(scriptMatch, 'Studio HTML must include inline script bundle');
+  const scriptSrc = scriptMatch[1];
+
+  const i18nStart = scriptSrc.indexOf('const PALETTE_OPTS = {');
+  const i18nEnd = scriptSrc.indexOf('const ALL_SETTINGS_GROUP_IDS =');
+  const switchStart = scriptSrc.indexOf('function isSwitchChecked(');
+  const switchEnd = scriptSrc.indexOf('function getSelectCurrentValue(');
+  const nameStart = scriptSrc.indexOf('function getSettingDisplayName(');
+  const nameEnd = scriptSrc.indexOf('\n    }', nameStart) + 6;
+  assert.ok(i18nStart > 0 && i18nEnd > i18nStart && switchStart > 0 && switchEnd > switchStart && nameStart > 0);
+  assert.match(scriptSrc, /data-role', 'host-ui-translation-status'/);
+  assert.match(scriptSrc, /officialI18nAutoDisabledToastShown/);
+  assert.match(studioHtml, /\.host-i18n-status-note\b/);
+
+  const api = vm.runInNewContext(
+    `let currentConfig = { language: 'zh-CN' };
+     const getEffectivePinRightPane = () => 'studio';
+     ${scriptSrc.slice(i18nStart, i18nEnd)}
+     ${scriptSrc.slice(switchStart, switchEnd)}
+     ${scriptSrc.slice(nameStart, nameEnd)}
+     ({ TEXTS, GROUP_DEFS, isSwitchChecked, getSettingDisplayName })`,
+    { Set, Array, Object }
+  );
+
+  const trGroup = api.GROUP_DEFS.find((g) => g.id === 'translation');
+  assert.deepEqual(Array.from(trGroup.keys), ['language', 'hostUiTranslation', 'translationDepth', 'pluginPageTranslate']);
+  assert.equal(api.isSwitchChecked('hostUiTranslation', {}, true), true, 'undefined defaults to checked');
+  assert.equal(api.isSwitchChecked('hostUiTranslation', { hostUiTranslation: true }, true), true);
+  assert.equal(api.isSwitchChecked('hostUiTranslation', { hostUiTranslation: false }, true), false);
+
+  for (const lang of ['zh-CN', 'zh-TW', 'yue', 'en', 'ja']) {
+    const t = api.TEXTS[lang];
+    const label = api.getSettingDisplayName('hostUiTranslation', t);
+    assert.ok(label && label !== 'hostUiTranslation', `${lang} must return localized toast label for hostUiTranslation`);
+    assert.ok(t.hostUiTranslationNotice.autoDisabled('zh-CN').includes('zh-CN'), `${lang} autoDisabled notice must include locale`);
+    assert.ok(t.hostUiTranslationNotice.offWithOfficial('zh-CN').includes('zh-CN'), `${lang} offWithOfficial notice must include locale`);
+    assert.ok(t.hostUiTranslationNotice.onStillYielding('zh-CN').includes('zh-CN'), `${lang} onStillYielding notice must include locale`);
+    assert.ok(t.officialI18nAutoDisabledToast('zh-CN').includes('zh-CN'), `${lang} toast must include locale`);
+  }
+});
+
+test('Studio Settings renderForm + refreshStatus render hostUiTranslation explicit notices, pack/depth visibility, and one-time toast', async () => {
+  const uiDir = path.resolve(import.meta.dirname, '..', 'sidecars', 'studio', 'ui', 'scripts');
+  const readUi = (name) => fs.readFileSync(path.join(uiDir, name), 'utf8');
+  const dom = createMiniDom();
+  const { doc } = dom;
+  const sectionsEl = dom.makeEl('div', { id: 'sections' });
+  const toastEl = dom.makeEl('div', { id: 'toast' });
+  const dummyIds = new Map();
+  const makeRichEl = (tag) => {
+    const el = dom.makeEl(tag);
+    el.listeners = new Map();
+    el.addEventListener = (ev, fn) => {
+      if (!el.listeners.has(ev)) el.listeners.set(ev, []);
+      el.listeners.get(ev).push(fn);
+    };
+    el.style = { setProperty() {}, getPropertyValue() { return ''; }, removeProperty() {} };
+    el.classList = {
+      add(...xs) {
+        const set = new Set(String(el.className || '').split(/\s+/).filter(Boolean));
+        xs.forEach((x) => set.add(x));
+        el.className = [...set].join(' ');
+      },
+      remove(...xs) {
+        const set = new Set(String(el.className || '').split(/\s+/).filter(Boolean));
+        xs.forEach((x) => set.delete(x));
+        el.className = [...set].join(' ');
+      },
+      contains(x) {
+        return String(el.className || '').split(/\s+/).includes(x);
+      },
+      toggle(x, f) {
+        const on = f === undefined ? !this.contains(x) : Boolean(f);
+        if (on) this.add(x); else this.remove(x);
+        return on;
+      },
+    };
+    Object.defineProperty(el, 'innerHTML', {
+      get() { return el._innerHTML || ''; },
+      set(v) {
+        el._innerHTML = String(v || '');
+        el.childNodes.length = 0;
+        el.children.length = 0;
+      },
+    });
+    Object.defineProperty(el, 'textContent', {
+      get() { return el.childNodes.map((c) => (c.nodeType === 3 ? c.nodeValue : c.textContent)).join(''); },
+      set(v) {
+        el.childNodes.length = 0;
+        el.children.length = 0;
+        if (v !== '' && v != null) el.append({ nodeType: 3, nodeValue: String(v), parentElement: el, parentNode: el, isConnected: true, childNodes: [], children: [] });
+      },
+    });
+    Object.defineProperty(el, 'childElementCount', { get() { return el.children.length; } });
+    el.appendChild = (ch) => { el.append(ch); return ch; };
+    return el;
+  };
+  const sectionsRich = makeRichEl('div');
+  const toastRich = makeRichEl('div');
+  const docEl = makeRichEl('html');
+  docEl.toggleAttribute = (k, f) => { if (f) docEl.setAttribute(k, ''); else docEl.removeAttribute(k); };
+  const docRef = {
+    documentElement: docEl,
+    activeElement: null,
+    createElement: makeRichEl,
+    createTextNode: (v) => ({ nodeType: 3, nodeValue: String(v), parentElement: null, parentNode: null, isConnected: true, childNodes: [], children: [] }),
+    getElementById: (id) => {
+      if (id === 'sections') return sectionsRich;
+      if (id === 'toast') return toastRich;
+      if (!dummyIds.has(id)) dummyIds.set(id, makeRichEl('div'));
+      return dummyIds.get(id);
+    },
+  };
+
+  let statusPayload = {
+    ok: true,
+    officialHostLocale: 'zh-CN',
+    officialI18nAutoDisabled: true,
+    config: { ...cdp.DEFAULT_CONFIG, language: 'zh-CN', hostUiTranslation: false },
+    i18nPack: { packs: [{ lang: 'zh-CN', label: '简体中文', installed: true, builtin: true }] },
+  };
+  const toasts = [];
+  const ctx = vm.createContext({
+    Set, Array, Object, Map, JSON, Math, Number, String, Boolean, Promise,
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    document: docRef,
+    window: {
+      localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+      addEventListener() {},
+      sidecar: {
+        async fetch(url, opts) {
+          const payload = JSON.parse(opts?.body || '{}');
+          if (url === '/api/status') return { ok: true, json: async () => statusPayload };
+          if (url === '/api/config') {
+            statusPayload = {
+              ...statusPayload,
+              officialI18nAutoDisabled: false,
+              config: { ...statusPayload.config, [payload.key]: payload.value },
+            };
+            return { ok: true, json: async () => ({ ok: true, config: statusPayload.config }) };
+          }
+          return { ok: true, json: async () => ({ ok: true }) };
+        },
+      },
+    },
+    aiTrState: { loaded: true, dirty: false },
+    loadNotifyConfig() {},
+    loadAiTranslateConfig() {},
+    syncHostThemeAttr() {},
+    requestHostThemeFromParent() {},
+    renderStaticChrome() {},
+    renderNotifySection() {},
+    renderSettingsRail() {},
+    loadActiveTab: () => 'settings',
+    loadCollapsedGroups: () => new Set(),
+    toggleGroupCollapse() {},
+    setSettingsAccordionOpen() {},
+    buildDepthControl: () => makeRichEl('div'),
+    buildAiTranslateCard: () => makeRichEl('div'),
+    hasClearableAiTrKey: () => false,
+    buildAiTranslateClearKeyRow: () => makeRichEl('div'),
+    showToast: (msg, kind = 'ok') => toasts.push({ msg, kind }),
+  });
+
+  const actionsSrc = readUi('actions.js');
+  const postActionIdx = actionsSrc.indexOf('    async function postAction(');
+  assert.ok(postActionIdx > 0);
+  vm.runInContext(
+    `${readUi('localization.js')}
+     ${readUi('settings-state.js')}
+     ${readUi('settings-options.js')}
+     function getT() { return TEXTS[currentConfig.language] || TEXTS['zh-CN']; }
+     function getSettingDisplayName(key, t) { return t?.items?.[key]?.[0] || key; }
+     ${readUi('settings-form.js')}
+     ${actionsSrc.slice(0, postActionIdx)}
+     globalThis.__api = { refreshStatus, saveOne, renderForm, getCurrentConfig: () => currentConfig };`,
+    ctx
+  );
+
+  // 1. Initial status poll with officialI18nAutoDisabled=true: fires one-time toast, renders auto-disabled notice, hides pack/depth, keeps pluginPageTranslate
+  await ctx.__api.refreshStatus();
+  assert.equal(toasts.length, 1, 'must show one-time auto-disabled toast on first detection');
+  assert.match(toasts[0].msg, /zh-CN/);
+  const trSec1 = sectionsRich.querySelector('[data-group-id="translation"]');
+  const note1 = trSec1.querySelector('[data-role="host-ui-translation-status"]');
+  assert.ok(note1, 'must render explicit status note under hostUiTranslation');
+  assert.equal(note1.getAttribute('data-state'), 'auto-disabled');
+  assert.match(note1.textContent, /自动关闭/);
+  assert.equal(trSec1.querySelector('[data-row-key="translationDepth"]'), null, 'translationDepth hidden when hostUiTranslation=false');
+  assert.equal(trSec1.querySelector('.i18n-packs-box'), null, 'i18n-packs-box hidden when hostUiTranslation=false');
+  assert.ok(trSec1.querySelector('[data-row-key="pluginPageTranslate"]'), 'pluginPageTranslate stays visible');
+
+  // 2. Second status poll with same payload must NOT repeat the one-time toast
+  await ctx.__api.refreshStatus();
+  assert.equal(toasts.length, 1, 'auto-disabled toast must fire only once per session');
+
+  // 3. Manually turn hostUiTranslation ON while official zh-CN is active -> shows yielding notice + restores pack & depth rows
+  await ctx.__api.saveOne('hostUiTranslation', true);
+  const trSec2 = sectionsRich.querySelector('[data-group-id="translation"]');
+  const note2 = trSec2.querySelector('[data-role="host-ui-translation-status"]');
+  assert.ok(note2);
+  assert.equal(note2.getAttribute('data-state'), 'yielding');
+  assert.match(note2.textContent, /自动避让/);
+  assert.ok(trSec2.querySelector('[data-row-key="translationDepth"]'), 'translationDepth visible when hostUiTranslation=true');
+  assert.ok(trSec2.querySelector('.i18n-packs-box'), 'i18n-packs-box visible when hostUiTranslation=true');
+
+  // 4. Manually turn hostUiTranslation OFF -> notice state switches to 'off' (not 'auto-disabled')
+  await ctx.__api.saveOne('hostUiTranslation', false);
+  const trSec3 = sectionsRich.querySelector('[data-group-id="translation"]');
+  const note3 = trSec3.querySelector('[data-role="host-ui-translation-status"]');
+  assert.ok(note3);
+  assert.equal(note3.getAttribute('data-state'), 'off');
+
+  // 5. Official host switches back to English -> status note disappears cleanly
+  statusPayload = { ...statusPayload, officialHostLocale: '', officialI18nAutoDisabled: false };
+  await ctx.__api.refreshStatus();
+  const trSec4 = sectionsRich.querySelector('[data-group-id="translation"]');
+  assert.equal(trSec4.querySelector('[data-role="host-ui-translation-status"]'), null, 'no extra notice clutter on English host');
 });

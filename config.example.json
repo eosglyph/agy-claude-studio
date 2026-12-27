@@ -1,6 +1,7 @@
 {
   "configSchemaVersion": 3,
   "language": "zh-CN",
+  "hostUiTranslation": true,
   "translationDepth": "full",
   "palette": "claude",
   "paletteFollowSystem": false,

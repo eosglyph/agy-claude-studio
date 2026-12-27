@@ -251,7 +251,7 @@
   }
 
   function isAllFeaturesDisabled(cfg) {
-    // Child settings (ripple, placeholder, page translation, translation depth, effort accent, HUD children under
+    // Child settings (ripple, placeholder, page translation, host UI translation gate, translation depth, effort accent, HUD children under
     // usageStatsEnabled, compact preset/text and pinned IDs) have no independent renderer lifecycle when their parent
     // toggle is off. Schema/launcher/channel/polling settings alone likewise need no renderer hooks.
     const hasValidFont = (raw) => {

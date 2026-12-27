@@ -43,7 +43,8 @@
       if (key === 'effortDockPill') return cfg?.effortSliderStyle === 'off' || cfg?.composerRestyle === false;
       if (key === 'orchestratorCompactIcon') return cfg?.orchestratorSwitch === false || cfg?.composerRestyle === false;
       if (key === 'compactPill' || key === 'compactPreset') return cfg?.compactEnhance === false;
-      if (key === 'pluginPageTranslate') return cfg?.language === 'en';
+      if (key === 'hostUiTranslation' || key === 'pluginPageTranslate') return cfg?.language === 'en';
+      if (key === 'translationDepth') return cfg?.language === 'en' || cfg?.hostUiTranslation === false;
       if (key !== 'hudPolish' && HUD_CHILD_KEYS.has(key) && !isUsageStatsOn(cfg)) return true;
       if (key === 'footerLayout' || key === 'cacheTtlHint' || key === 'ringMode') return cfg?.inlineStats === false;
       if (key === 'quotaCycleMode') {
@@ -81,7 +82,8 @@
       if (key === 'effortDockPill' && (cfg?.effortSliderStyle === 'off' || cfg?.composerRestyle === false)) return true;
       if (key === 'orchestratorCompactIcon' && (cfg?.orchestratorSwitch === false || cfg?.composerRestyle === false)) return true;
       if (key === 'homeRipple' && cfg?.homeLayout === 'off') return true;
-      if (key === 'pluginPageTranslate' && cfg?.language === 'en') return true;
+      if ((key === 'hostUiTranslation' || key === 'pluginPageTranslate') && cfg?.language === 'en') return true;
+      if (key === 'translationDepth' && (cfg?.language === 'en' || cfg?.hostUiTranslation === false)) return true;
       if (key === 'effortAccent' && cfg.effortSliderStyle !== 'claude') return true;
       if ((key === 'compactPill' || key === 'compactPreset') && cfg.compactEnhance === false) return true;
       if (HUD_CHILD_KEYS.has(key) && !isUsageStatsOn(cfg)) return true;

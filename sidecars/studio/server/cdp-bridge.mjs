@@ -317,9 +317,122 @@ async function getLiveTasksCdpFallback(cdpClient = cdp) {
   return { ok: true, available: false, source: 'none', running: [], recent: [], checkedAt: new Date().toISOString() };
 }
 
+const OFFICIAL_HOST_LOCALE_CACHE_TTL_MS = 2000;
+let officialHostLocaleCache = { at: 0, value: '' };
+
+const DETECT_OFFICIAL_HOST_LOCALE_EXPR = `(() => {
+  try {
+    const api = window?.chrome?.i18n;
+    if (!api || typeof api.getUILanguage !== 'function' || typeof api.getMessage !== 'function') return '';
+    const raw = String(api.getUILanguage() || '').trim();
+    return raw && !/^en(?:[-_]|$)/i.test(raw) ? raw : '';
+  } catch {
+    return '';
+  }
+})()`;
+
+function normalizeDetectedOfficialLocale(raw) {
+  if (typeof raw !== 'string') return '';
+  const s = raw.trim();
+  if (!s || s.length > 32 || !/^[a-zA-Z]{2,3}(?:[-_][a-zA-Z0-9]{2,8})*$/.test(s)) return '';
+  if (/^en(?:[-_]|$)/i.test(s)) return '';
+  return s;
+}
+
+function clearOfficialHostLocaleCache() {
+  officialHostLocaleCache = { at: 0, value: '' };
+}
+
+async function detectOfficialHostLocaleViaCdp({
+  cdpClient = cdp,
+  pages = null,
+  timeoutMs = 800,
+  forceRefresh = false,
+} = {}) {
+  const useCache = cdpClient === cdp && !forceRefresh;
+  const now = Date.now();
+  if (useCache && officialHostLocaleCache.at > 0 && now - officialHostLocaleCache.at < OFFICIAL_HOST_LOCALE_CACHE_TTL_MS) {
+    return officialHostLocaleCache.value;
+  }
+
+  let targets = [];
+  if (Array.isArray(pages)) {
+    targets = pages.filter((p) => p?.webSocketDebuggerUrl && cdpClient.isAntigravityPageTarget(p));
+  } else {
+    const ports = cdpClient.readActivePorts();
+    for (const port of ports) {
+      try {
+        const list = await cdpClient.listPages(port);
+        const matched = list.filter((p) => p?.webSocketDebuggerUrl && cdpClient.isAntigravityPageTarget(p));
+        if (matched.length > 0) {
+          targets = matched;
+          break;
+        }
+      } catch {
+        // try next port
+      }
+    }
+  }
+
+  const isWorkbenchTarget = (p) => /^(?:vscode-)?file:/i.test(String(p?.url || '').trim());
+  targets.sort((a, b) => Number(isWorkbenchTarget(b)) - Number(isWorkbenchTarget(a)));
+
+  let detected = '';
+  const budgetMs = Math.max(50, Number(timeoutMs) || 800);
+  const deadline = Date.now() + budgetMs;
+  for (const p of targets) {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) break;
+    let sess = null;
+    let timer = null;
+    let timedOut = false;
+    try {
+      const connectPromise = Promise.resolve(cdpClient.CdpSession.connect(p.webSocketDebuggerUrl));
+      const work = connectPromise.then(async (s) => {
+        if (timedOut) {
+          try { s?.close?.(); } catch {}
+          return null;
+        }
+        sess = s;
+        return await s.evaluate(DETECT_OFFICIAL_HOST_LOCALE_EXPR, false);
+      });
+      const res = await Promise.race([
+        work,
+        new Promise((resolve) => {
+          timer = setTimeout(() => {
+            timedOut = true;
+            resolve(null);
+          }, remainingMs);
+          timer.unref?.();
+        }),
+      ]);
+      if (!timedOut && typeof res === 'string') {
+        const norm = normalizeDetectedOfficialLocale(res);
+        if (norm) {
+          detected = norm;
+          break;
+        }
+      }
+    } catch {
+      // try next target
+    } finally {
+      if (timer) clearTimeout(timer);
+      try { sess?.close?.(); } catch {}
+    }
+  }
+
+  if (useCache && targets.length > 0) {
+    officialHostLocaleCache = { at: Date.now(), value: detected };
+  }
+  return detected;
+}
+
 export {
   SIDE_QUESTIONS_CACHE_TTL_MS,
   invalidateSideQuestionsCache,
+  normalizeDetectedOfficialLocale,
+  clearOfficialHostLocaleCache,
+  detectOfficialHostLocaleViaCdp,
   openUsageMonitorPaneInHost,
   showScriptOutputInHostChat,
   queryHostSideQuestions,

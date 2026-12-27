@@ -33,6 +33,9 @@
         return;
       }
       if (data?.config) currentConfig = data.config;
+      if (toastKey === 'hostUiTranslation' && lastStatus) {
+        lastStatus = { ...lastStatus, officialI18nAutoDisabled: false };
+      }
       if (typeof afterApply === 'function') afterApply(data);
       syncHostThemeAttr();
       if (currentConfig?.palette === 'host' || currentConfig?.paletteFollowSystem === true) {
@@ -137,6 +140,17 @@
         syncHostThemeAttr();
         renderStaticChrome();
         renderForm(getEffectiveConfig());
+        if (
+          st?.officialI18nAutoDisabled === true &&
+          st?.officialHostLocale &&
+          !officialI18nAutoDisabledToastShown
+        ) {
+          officialI18nAutoDisabledToastShown = true;
+          const t = getT();
+          if (typeof t.officialI18nAutoDisabledToast === 'function') {
+            showToast(t.officialI18nAutoDisabledToast(st.officialHostLocale));
+          }
+        }
         if (!notifyLoaded && !notifyDirty) {
           void loadNotifyConfig();
         }

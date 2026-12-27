@@ -3,6 +3,8 @@
       return JSON.stringify({
         cfg: cfg || {},
         packs,
+        officialHostLocale: lastStatus?.officialHostLocale || '',
+        officialI18nAutoDisabled: Boolean(lastStatus?.officialI18nAutoDisabled),
       });
     }
 
@@ -193,7 +195,7 @@
 
     function isSwitchChecked(key, cfg, statsOn) {
       if (
-        key === 'glassEffect' || key === 'orchestratorSwitch' || key === 'pluginPageTranslate' ||
+        key === 'glassEffect' || key === 'orchestratorSwitch' || key === 'hostUiTranslation' || key === 'pluginPageTranslate' ||
         key === 'thoughtTranslate' || key === 'toolbarPluginPin' || key === 'workedForSummary' ||
         key === 'conversationFork' || key === 'quotaAutoRetry' || key === 'compactEnhance' ||
         key === 'geminiLoader' || key === 'workingDots' || key === 'turnBadges' || key === 'hudTopBarQuota' ||
@@ -2143,7 +2145,35 @@
           if (!row) continue;
           body.appendChild(row);
 
-          if (key === 'language' && Array.isArray(lastStatus?.i18nPack?.packs) && lastStatus.i18nPack.packs.length) {
+          if (key === 'hostUiTranslation') {
+            const officialLocale = typeof lastStatus?.officialHostLocale === 'string' ? lastStatus.officialHostLocale.trim() : '';
+            const noticeFns = t.hostUiTranslationNotice;
+            if (officialLocale && noticeFns) {
+              const hostEnabled = cfg.hostUiTranslation !== false;
+              const autoDisabled = !hostEnabled && Boolean(lastStatus?.officialI18nAutoDisabled);
+              const noteText = hostEnabled
+                ? noticeFns.onStillYielding?.(officialLocale)
+                : autoDisabled
+                ? noticeFns.autoDisabled?.(officialLocale)
+                : noticeFns.offWithOfficial?.(officialLocale);
+              if (noteText) {
+                const noteEl = document.createElement('div');
+                noteEl.className = 'host-i18n-status-note' + (hostEnabled ? ' is-yielding' : ' is-off');
+                noteEl.setAttribute('data-role', 'host-ui-translation-status');
+                noteEl.setAttribute('data-state', hostEnabled ? 'yielding' : autoDisabled ? 'auto-disabled' : 'off');
+                noteEl.setAttribute('role', 'status');
+                noteEl.textContent = noteText;
+                body.appendChild(noteEl);
+              }
+            }
+          }
+
+          const shouldShowPacksBox =
+            Array.isArray(lastStatus?.i18nPack?.packs) &&
+            lastStatus.i18nPack.packs.length > 0 &&
+            ((key === 'hostUiTranslation' && cfg.language !== 'en' && cfg.hostUiTranslation !== false) ||
+              (key === 'language' && cfg.language === 'en'));
+          if (shouldShowPacksBox) {
             const uiLang = currentConfig.language || 'zh-CN';
             const isEnUi = uiLang === 'en';
             const isJaUi = uiLang === 'ja';

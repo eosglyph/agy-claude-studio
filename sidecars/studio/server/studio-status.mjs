@@ -13,9 +13,26 @@ import {
 } from './shared.mjs';
 import { remoteLocaleManifestCache } from './sync-apis.mjs';
 import { LATEST_RELEASE_WEB_URL, inspectGitRepoStateAsyncCached, clearUpdateCheckCache } from './updater.mjs';
+import { detectOfficialHostLocaleViaCdp, normalizeDetectedOfficialLocale, clearOfficialHostLocaleCache } from './cdp-bridge.mjs';
 
 const LAUNCHER_CACHE_TTL_MS = 30000;
 let launcherDiagCache = { at: 0, value: null };
+let officialI18nAutoDisableHandled = false;
+let officialI18nAutoDisabledLocale = '';
+let studioGenerationGuard = null;
+
+function getStudioGenerationGuard() {
+  if (!studioGenerationGuard && typeof cdp.createBackendGenerationGuard === 'function') {
+    studioGenerationGuard = cdp.createBackendGenerationGuard({ rootDir: PLUGIN_ROOT_DIR });
+  }
+  return studioGenerationGuard;
+}
+
+function resetOfficialI18nStartupState() {
+  officialI18nAutoDisableHandled = false;
+  officialI18nAutoDisabledLocale = '';
+  clearOfficialHostLocaleCache();
+}
 
 async function getLauncherDiagnosticsCached() {
   const now = Date.now();
@@ -89,6 +106,8 @@ function getLightweightUpgradeStatus(upgradeState) {
     version: runningVersion,
     installedVersion,
     upgradeState,
+    officialHostLocale: '',
+    officialI18nAutoDisabled: false,
     watcher: {
       alive: false,
       pid: null,
@@ -112,11 +131,17 @@ function getLightweightUpgradeStatus(upgradeState) {
   };
 }
 
-async function getStudioStatus({ upgradeState = null } = {}) {
+async function getStudioStatus({
+  upgradeState = null,
+  configPath = cdp.CONFIG_FILE,
+  canCommit = null,
+  detectOfficialHostLocaleFn = null,
+  injectOnceFn = null,
+  checkGenerationDriftFn = null,
+} = {}) {
   if (upgradeState && (upgradeState.phase === 'restart_required' || upgradeState.phase === 'updating')) {
     return getLightweightUpgradeStatus(upgradeState);
   }
-  const config = cdp.readConfig();
   const ports = cdp.readActivePorts();
   const watcherLock = lifecycle.readWatcherLockInfo(cdp.PID_FILE, cdp.LOCK_FILE);
   const watcherAlive = Boolean(watcherLock && watcherLock.alive);
@@ -125,11 +150,13 @@ async function getStudioStatus({ upgradeState = null } = {}) {
 
   let activePort = null;
   let pages = [];
+  let rawPages = [];
   let windowCount = 0;
   for (const port of ports) {
     try {
       const list = await cdp.listPages(port);
       activePort = port;
+      rawPages = list;
       pages = list.map((p) => ({
         id: p.id,
         title: p.title || p.url || 'Antigravity',
@@ -138,6 +165,69 @@ async function getStudioStatus({ upgradeState = null } = {}) {
       if (pages.length > 0) break;
     } catch {}
   }
+
+  let officialHostLocale = '';
+  try {
+    const rawDetected =
+      typeof detectOfficialHostLocaleFn === 'function'
+        ? await detectOfficialHostLocaleFn({ activePort, pages: rawPages })
+        : activePort && rawPages.length > 0
+        ? await detectOfficialHostLocaleViaCdp({ pages: rawPages })
+        : '';
+    officialHostLocale = normalizeDetectedOfficialLocale(rawDetected);
+  } catch {
+    officialHostLocale = '';
+  }
+
+  // Read config AFTER CDP awaits so concurrent /api/status or racing POST /api/config never observe stale state.
+  let config = cdp.readConfig(configPath);
+
+  const writeLocked =
+    Boolean(
+      upgradeState &&
+        (upgradeState.phase === 'restart_required' ||
+          upgradeState.phase === 'updating' ||
+          upgradeState.restartRequired === true ||
+          upgradeState.updating === true)
+    ) ||
+    (typeof canCommit === 'function' && !canCommit()) ||
+    (typeof checkGenerationDriftFn === 'function'
+      ? Boolean(checkGenerationDriftFn())
+      : Boolean(getStudioGenerationGuard()?.checkDrift()));
+
+  if (
+    !officialI18nAutoDisableHandled &&
+    officialHostLocale &&
+    config.language !== 'en' &&
+    config.hostUiTranslation !== false &&
+    !writeLocked &&
+    !cdp.isFutureConfigSchema(cdp.readRawConfigObject(configPath))
+  ) {
+    if (updateConfigSetting('hostUiTranslation', false, configPath)) {
+      officialI18nAutoDisableHandled = true;
+      officialI18nAutoDisabledLocale = officialHostLocale;
+      config = cdp.readConfig(configPath);
+      const canRefresh = typeof canCommit !== 'function' || canCommit();
+      if (canRefresh) {
+        try {
+          if (typeof injectOnceFn === 'function') {
+            await injectOnceFn({ log: () => {}, canCommit });
+          } else if (configPath === cdp.CONFIG_FILE && !watcherAlive) {
+            await injectOnce({ log: () => {}, canCommit });
+          }
+        } catch {}
+      }
+      // Re-read after async refresh in case a manual POST /api/config raced during injectOnce.
+      config = cdp.readConfig(configPath);
+    }
+  }
+
+  const officialI18nAutoDisabled = Boolean(
+    officialI18nAutoDisabledLocale &&
+      officialHostLocale &&
+      config.language !== 'en' &&
+      config.hostUiTranslation === false
+  );
 
   const launcher = !activePort
     ? await getLauncherDiagnosticsCached()
@@ -162,6 +252,8 @@ async function getStudioStatus({ upgradeState = null } = {}) {
     version: cdp.PLUGIN_VERSION,
     installedVersion: upgradeState?.installedVersion || cdp.PLUGIN_VERSION,
     ...(upgradeState ? { upgradeState } : {}),
+    officialHostLocale,
+    officialI18nAutoDisabled,
     config,
     defaults: cdp.DEFAULT_CONFIG,
     watcher: {
@@ -258,6 +350,10 @@ async function applyConfigUpdate(data, { canCommit = null, getGuardError = null,
 
   const watcherLock = lifecycle.readWatcherLockInfo(cdp.PID_FILE, cdp.LOCK_FILE);
   const watcherAlive = Boolean(watcherLock && watcherLock.alive);
+  if (applied.includes('hostUiTranslation')) {
+    officialI18nAutoDisableHandled = true;
+    officialI18nAutoDisabledLocale = '';
+  }
   if (applied.includes('receivePrerelease')) {
     clearUpdateCheckCache();
   }
@@ -287,6 +383,8 @@ async function resetStudioConfig({ canCommit = null, getGuardError = null, confi
     return { ok: false, error: resetRes.reason || 'future_config_schema', reason: resetRes.reason || 'future_config_schema' };
   }
   clearUpdateCheckCache();
+  officialI18nAutoDisableHandled = false;
+  officialI18nAutoDisabledLocale = '';
   const watcherLock = lifecycle.readWatcherLockInfo(cdp.PID_FILE, cdp.LOCK_FILE);
   if ((!watcherLock || !watcherLock.alive) && (typeof canCommit !== 'function' || canCommit())) {
     try {
@@ -302,4 +400,5 @@ export {
   relaunchDesktopHost,
   applyConfigUpdate,
   resetStudioConfig,
+  resetOfficialI18nStartupState,
 };

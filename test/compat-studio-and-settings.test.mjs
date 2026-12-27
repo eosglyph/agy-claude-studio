@@ -925,7 +925,7 @@ test('Studio Settings groups and single-open accordion keep exactly one section 
   assert.equal(api.SETTINGS_RAIL_DIVIDER_BEFORE.has('telemetry'), true);
   const byId = Object.fromEntries(api.GROUP_DEFS.map((g) => [g.id, g.keys]));
   const subById = Object.fromEntries(api.GROUP_DEFS.map((g) => [g.id, g.subgroups || []]));
-  assert.deepEqual(Array.from(byId.translation), ['language', 'translationDepth', 'pluginPageTranslate']);
+  assert.deepEqual(Array.from(byId.translation), ['language', 'hostUiTranslation', 'translationDepth', 'pluginPageTranslate']);
   assert.deepEqual(Array.from(byId.thought), ['thoughtTranslate', 'thoughtAutoTranslate', 'thoughtAutoExpand']);
   assert.deepEqual(Array.from(byId.labs), ['sidebarExtensionsSection', 'chatFontFamily', 'codeFontFamily']);
   assert.deepEqual(Array.from(byId.basics), ['pinRightPane', 'palette', 'homeLayout']);

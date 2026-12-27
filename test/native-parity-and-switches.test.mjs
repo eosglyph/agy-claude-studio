@@ -505,6 +505,15 @@ test('Sidecar settings UI has 5-locale entries, updated groups, flat sub-rows, a
   for (const lang of ['zh-CN', 'zh-TW', 'yue', 'en', 'ja']) {
     const items = api.TEXTS[lang]?.items;
     assert.ok(items?.quotaAutoRetry?.[0] && items?.quotaAutoRetry?.[1], `${lang} must define quotaAutoRetry`);
+    assert.ok(items?.hostUiTranslation?.[0] && items?.hostUiTranslation?.[1], `${lang} must define hostUiTranslation`);
+    assert.equal(items.hostUiTranslation.length, 2, `${lang} hostUiTranslation must render as a toggle switch (2-tuple)`);
+    assert.ok(
+      typeof api.TEXTS[lang]?.officialI18nAutoDisabledToast === 'function' &&
+        typeof api.TEXTS[lang]?.hostUiTranslationNotice?.autoDisabled === 'function' &&
+        typeof api.TEXTS[lang]?.hostUiTranslationNotice?.offWithOfficial === 'function' &&
+        typeof api.TEXTS[lang]?.hostUiTranslationNotice?.onStillYielding === 'function',
+      `${lang} must define hostUiTranslationNotice and officialI18nAutoDisabledToast`
+    );
     assert.ok(items?.compactEnhance?.[0] && items?.compactEnhance?.[1], `${lang} must define compactEnhance`);
     assert.deepEqual(Array.from(items.smartRenameAutoMode[2], ([value]) => value), ['off', 'turn1', 'turn2']);
     assert.deepEqual(Array.from(items.smartRenamePreset[2], ([value]) => value), ['verb', 'topic', 'concise_en', 'custom']);
@@ -619,11 +628,18 @@ test('Sidecar settings UI has 5-locale entries, updated groups, flat sub-rows, a
   for (const [key, parent, off, on] of [
     ['sidebarGlassOpacity', 'glassEffect', false, true],
     ['placeholderStyle', 'composerRestyle', false, true], ['homeRipple', 'homeLayout', 'off', 'studio'],
+    ['hostUiTranslation', 'language', 'en', 'zh-CN'],
     ['pluginPageTranslate', 'language', 'en', 'ja'],
   ]) {
     assert.equal(api.isRowDimmed(key, { [parent]: off }), true);
     assert.equal(api.isRowDimmed(key, { [parent]: on }), false);
   }
+  assert.equal(api.isRowCollapsedByParent('hostUiTranslation', { language: 'en' }), true);
+  assert.equal(api.isRowCollapsedByParent('hostUiTranslation', { language: 'zh-CN' }), false);
+  assert.equal(api.isRowCollapsedByParent('translationDepth', { language: 'zh-CN', hostUiTranslation: false }), true);
+  assert.equal(api.isRowCollapsedByParent('translationDepth', { language: 'zh-CN', hostUiTranslation: true }), false);
+  assert.equal(api.isRowCollapsedByParent('pluginPageTranslate', { language: 'zh-CN', hostUiTranslation: false }), false, 'pluginPageTranslate remains visible when hostUiTranslation is off');
+  assert.equal(api.ATTACHED_SUB_KEYS.has('hostUiTranslation'), false, 'hostUiTranslation renders as a flat standard row');
   for (const subKey of [
     'sidebarGlassOpacity', 'effortDockPill', 'orchestratorCompactIcon', 'compactPreset',
     'ringMode', 'nativeContextRing', 'hudTopBarMode', 'hudTopBarQuota', 'thoughtAutoExpand',
@@ -1157,7 +1173,7 @@ test('dormancy classification accounts for every default and config validator', 
     'paletteFollowSystem', 'sidebarGlassOpacity', 'homeRipple', 'placeholderStyle', 'effortDockPill', 'effortAccent',
     'inlineStats', 'footerLayout', 'cacheTtlHint', 'ringMode', 'quotaCycleMode', 'quotaRingStyle', 'nativeContextRing', 'ringOrder', 'turnBadges', 'turnBadgeHeatBar', 'turnBadgeHeatMode', 'hudTopBar', 'hudTopBarMode', 'hudTopBarQuota', 'hudTopBarQuotaLabel', 'hudBottomBar', 'hudRimProgress', 'hudPolish',
     'orchestratorCompactIcon', 'compactPill', 'compactPreset', 'compactCustomText',
-    'pluginPageTranslate', 'translationDepth', 'i18nIgnoreSelectors', 'pinnedToolbarPlugins', 'receivePrerelease',
+    'pluginPageTranslate', 'hostUiTranslation', 'translationDepth', 'i18nIgnoreSelectors', 'pinnedToolbarPlugins', 'receivePrerelease',
     'thoughtAutoTranslate', 'thoughtAutoExpand'];
   assert.equal(cdp.sanitizeConfig({ sidebarExtensionsSection: true }).sidebarExtensionsSection, true, 'unlocked Labs Chat toggle preserves true');
   for (const key of new Set([...Object.keys(cdp.DEFAULT_CONFIG), ...Object.keys(cdp.CONFIG_VALIDATORS)])) {
@@ -1172,6 +1188,10 @@ test('dormancy classification accounts for every default and config validator', 
     assert.equal(disabled({ ...ALL_OFF_CONFIG, [key]: val }), passive.includes(key), key);
   }
   assert.equal(disabled({ ...ALL_OFF_CONFIG, chatFontFamily: '', codeFontFamily: '' }), true, 'empty custom font fields stay dormant');
+  assert.equal(disabled({ ...ALL_OFF_CONFIG, hostUiTranslation: true }), true, 'hostUiTranslation=true stays dormant when language is en');
+  assert.equal(disabled({ ...ALL_OFF_CONFIG, hostUiTranslation: false }), true, 'hostUiTranslation=false stays dormant when language is en');
+  assert.equal(cdp.isAllFeaturesDisabled({ ...ALL_OFF_CONFIG, hostUiTranslation: true }), true, 'cdp dormancy parity for hostUiTranslation=true');
+  assert.equal(cdp.isAllFeaturesDisabled({ ...ALL_OFF_CONFIG, hostUiTranslation: false }), true, 'cdp dormancy parity for hostUiTranslation=false');
   assert.equal(disabled({ ...ALL_OFF_CONFIG, translationDepth: 'keep-terms' }), true, 'term overlay has no independent lifecycle');
   const { sidebarPolish, sidebarEmptyCollapse, sidebarExtensionsSection, windowUnreadBadge, compactChatLayout, ...previousConfig } = ALL_OFF_CONFIG;
   delete previousConfig.smartRenameMenu;

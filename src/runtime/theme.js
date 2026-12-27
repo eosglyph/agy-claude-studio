@@ -396,12 +396,21 @@
   let lastAppliedI18nPackKey = 'none';
   let lastTranslationDepth = 'full';
   let lastOfficialHostLocale = '';
+  let lastHostUiTranslation = true;
   let lastHudPolishAttr = '';
 
   function detectOfficialHostLocale() {
     return i18nCore && typeof i18nCore.detectOfficialHostLocale === 'function'
       ? i18nCore.detectOfficialHostLocale(typeof window !== 'undefined' ? window : globalThis)
       : '';
+  }
+
+  function isHostUiTranslationEnabled() {
+    return runtime.cfg?.hostUiTranslation !== false;
+  }
+
+  function getEffectiveOfficialYieldLocale() {
+    return isHostUiTranslationEnabled() ? detectOfficialHostLocale() : '';
   }
 
   function computeI18nPackKey(pack, hash) {
@@ -933,11 +942,13 @@
       refreshOpenContextPopover();
     }
     lastHudPolishAttr = nextHudPolishAttr;
-    const officialHostLocale = detectOfficialHostLocale();
+    const rawOfficialHostLocale = detectOfficialHostLocale();
+    const hostUiTranslation = isHostUiTranslationEnabled();
+    const effectiveOfficialYieldLocale = hostUiTranslation ? rawOfficialHostLocale : '';
     setHtmlAttr('data-ag-cs-lang', lang);
     const isCjk =
       (i18nCore && typeof i18nCore.isCjkLanguage === 'function' ? i18nCore.isCjkLanguage(lang) : isZh()) ||
-      /^(?:zh|ja|ko|yue)(?:[-_]|$)/i.test(officialHostLocale);
+      /^(?:zh|ja|ko|yue)(?:[-_]|$)/i.test(rawOfficialHostLocale);
     if (isCjk) setHtmlAttr('data-ag-cs-cjk', '1');
     else removeHtmlAttr('data-ag-cs-cjk');
 
@@ -961,26 +972,37 @@
     const prevLang = lastAppliedLang;
     const prevPackKey = lastAppliedI18nPackKey;
     const prevOfficialHostLocale = lastOfficialHostLocale;
+    const prevHostUiTranslation = lastHostUiTranslation;
     const translatorOfficialLocale = domTranslator?.officialHostLocale || '';
     const packChanged = nextPackKey !== prevPackKey;
-    const officialChanged =
-      officialHostLocale !== prevOfficialHostLocale ||
-      (Boolean(domTranslator) && officialHostLocale !== translatorOfficialLocale);
+    const effectiveYieldChanged =
+      effectiveOfficialYieldLocale !== prevOfficialHostLocale ||
+      (Boolean(domTranslator) && effectiveOfficialYieldLocale !== translatorOfficialLocale);
+    const hostUiToggleChanged = hostUiTranslation !== prevHostUiTranslation;
+    const officialChanged = effectiveYieldChanged || hostUiToggleChanged;
     activeI18nPackOverride = nextPackOverride;
     const depth = runtime.cfg.translationDepth === 'keep-terms' ? 'keep-terms' : 'full';
     if (lang !== prevLang || packChanged || depth !== lastTranslationDepth || officialChanged) {
       lastTranslationDepth = depth;
       lastAppliedLang = lang;
       lastAppliedI18nPackKey = nextPackKey;
-      lastOfficialHostLocale = officialHostLocale;
+      lastOfficialHostLocale = effectiveOfficialYieldLocale;
+      lastHostUiTranslation = hostUiTranslation;
       if (typeof window !== 'undefined' && window.__agI18n && typeof window.__agI18n.revert === 'function') {
         try {
           window.__agI18n.revert();
         } catch {}
       }
-      if (domTranslator && typeof domTranslator.setLanguage === 'function') {
-        domTranslator.setLanguage(lang, document, packChanged || officialChanged, depth);
+      if (domTranslator) {
+        if (!hostUiTranslation) {
+          if (typeof domTranslator.revert === 'function') domTranslator.revert(document);
+        } else if (typeof domTranslator.setLanguage === 'function') {
+          domTranslator.setLanguage(lang, document, packChanged || effectiveYieldChanged || hostUiToggleChanged, depth);
+        }
       }
+      // Reconcile data-ag-cs-cjk after revert/setLanguage so CJK Studio widgets & CJK hosts stay accurate.
+      if (isCjk) setHtmlAttr('data-ag-cs-cjk', '1');
+      else removeHtmlAttr('data-ag-cs-cjk');
       if (prevLang !== '') {
         refreshOpenUiForLanguage();
       }
@@ -1010,7 +1032,7 @@
     readOrchestratorPrefHint, syncOrRestoreOrchestratorPlanner, rememberStandardModel,
     clockCleanups, setTimeout, clearTimeout, setInterval, clearInterval, requestAnimationFrame,
     cancelAnimationFrame, snapshotWaiters, saveSetting, getLang, detectOfficialHostLocale,
-    getLastOfficialHostLocale: () => lastOfficialHostLocale, uiText, fmtBucketReset,
+    getEffectiveOfficialYieldLocale, getLastOfficialHostLocale: () => lastOfficialHostLocale, uiText, fmtBucketReset,
     detectHostTheme, isDarkTheme, cleanupLegacyAuroraArtifacts, effortCutCache,
     invalidateEffortCutCache, cancelPendingEffortBadgeRaf, isEffortSliderEnabled,
     syncWindowsTitleBarOverlay, onWindowFocusTitleBar, applyRootAttrs, syncSystemPaletteListener,

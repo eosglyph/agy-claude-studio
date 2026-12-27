@@ -62,6 +62,7 @@ Each run sends a short conversation digest and title instructions to the lightwe
 | 配置键 / Key | 可选值 / Values | 默认值 / Default | 说明 / Description |
 | --- | --- | --- | --- |
 | `language` | `'zh-CN'` \| `'zh-TW'` \| `'yue'` \| `'en'` \| `'ja'` | `'zh-CN'` | 界面与控制室语言（`zh-CN` / `en` 内置，其余按需下载） / UI & sidecar language |
+| `hostUiTranslation` | `boolean` | `true` | 是否向 Antigravity 宿主界面注入插件翻译（不影响 Studio 面板与插件市场按需翻译）；启动检测到官方非英文界面时自动关闭，手动开启后在官方非英文界面下仍会自动避让 / Inject plugin translations into the Antigravity host UI (independent of Studio panels and Marketplace translation); auto-disabled on startup when official non-English UI is detected, and still yields automatically if manually turned back on |
 | `translationDepth` | `'full'` \| `'keep-terms'` | `'full'` | 完整翻译界面，或保留受支持的英文技术术语；不更改思考翻译服务 / Translate UI labels fully or keep recognized technical terms in English; independent of thought translation |
 | `palette` | `'claude'` \| `'claude-dark'` \| `'obsidian'` \| `'obsidian-dark'` \| `'host'` | `'claude'` | 先选 Claude、黑曜石或原生主题。固定深色带 `-dark` 后缀。原生主题由 Antigravity 控制。 / Choose Claude, Obsidian or Native. The `-dark` suffix records the manual dark setting. |
 | `paletteFollowSystem` | `boolean` | `false` | Claude 和黑曜石的「外观」可选跟随系统（同步 Antigravity 当前明暗，无宿主信号时回退操作系统外观）、浅色或深色。选择浅色或深色即单独覆盖。 / For Claude and Obsidian, choose System (syncs with Antigravity’s resolved light/dark theme, with OS fallback), Light or Dark under Appearance. Selecting Light or Dark overrides it independently. |

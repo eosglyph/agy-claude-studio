@@ -157,7 +157,7 @@
         id: 'translation',
         iconKey: 'translation',
         titleKey: 'grpTranslation',
-        keys: ['language', 'translationDepth', 'pluginPageTranslate'],
+        keys: ['language', 'hostUiTranslation', 'translationDepth', 'pluginPageTranslate'],
       },
       {
         id: 'telemetry',
@@ -296,6 +296,7 @@
       updating: false,
     };
     let toastTimer = null;
+    let officialI18nAutoDisabledToastShown = false;
 
     function isRestartRequiredState() {
       return Boolean(upgradeState && (upgradeState.phase === 'restart_required' || upgradeState.restartRequired === true));
