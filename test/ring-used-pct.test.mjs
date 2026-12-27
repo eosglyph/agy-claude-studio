@@ -15,7 +15,7 @@ const i18nLocales = require(path.join(ROOT, 'src', 'i18n-locales.js'));
 
 test('config schema accepts 5 ringMode values (quota/quota-used/context/context-used/off) with quota default and validates hudTopBarMode', () => {
   assert.equal(cdp.DEFAULT_CONFIG.ringMode, 'quota');
-  assert.equal(cdp.DEFAULT_CONFIG.hudTopBarMode, 'remaining');
+  assert.equal(cdp.DEFAULT_CONFIG.hudTopBarMode, 'used');
   assert.deepEqual(cdp.CONFIG_VALIDATORS.ringMode, ['quota', 'quota-used', 'context', 'context-used', 'off']);
   assert.deepEqual(cdp.CONFIG_VALIDATORS.hudTopBarMode, ['remaining', 'used']);
 
@@ -31,7 +31,7 @@ test('config schema accepts 5 ringMode values (quota/quota-used/context/context-
     assert.equal(cdp.sanitizeConfig({ hudTopBarMode: mode }).hudTopBarMode, mode);
   }
   assert.equal(cdp.validateConfigSetting('hudTopBarMode', 'invalid'), false);
-  assert.equal(cdp.sanitizeConfig({ hudTopBarMode: 'invalid' }).hudTopBarMode, 'remaining');
+  assert.equal(cdp.sanitizeConfig({ hudTopBarMode: 'invalid' }).hudTopBarMode, 'used');
 });
 
 test('computeRingTelemetry supports context/quota remaining and used modes with headroom-based severity colors', () => {

@@ -396,12 +396,21 @@
   let lastAppliedI18nPackKey = 'none';
   let lastTranslationDepth = 'full';
   let lastOfficialHostLocale = '';
+  let lastHostUiTranslation = true;
   let lastHudPolishAttr = '';
 
   function detectOfficialHostLocale() {
     return i18nCore && typeof i18nCore.detectOfficialHostLocale === 'function'
       ? i18nCore.detectOfficialHostLocale(typeof window !== 'undefined' ? window : globalThis)
       : '';
+  }
+
+  function isHostUiTranslationEnabled() {
+    return runtime.cfg?.hostUiTranslation !== false;
+  }
+
+  function getEffectiveOfficialYieldLocale() {
+    return isHostUiTranslationEnabled() ? detectOfficialHostLocale() : '';
   }
 
   function computeI18nPackKey(pack, hash) {
@@ -761,6 +770,47 @@
     if (!destroyed) syncWindowsTitleBarOverlay(true);
   }
 
+  const CSS_GENERIC_FONT_FAMILIES = new Set([
+    'serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'system-ui',
+    'ui-serif', 'ui-sans-serif', 'ui-monospace', 'ui-rounded', 'math', 'emoji', 'fangsong',
+  ]);
+  const CSS_DISALLOWED_FONT_KEYWORDS = new Set([
+    'inherit', 'initial', 'unset', 'revert', 'revert-layer', 'default', 'none', 'normal',
+  ]);
+  const FONT_FAMILY_SEGMENT_RE = /^[\p{L}\p{M}0-9 ._+-]+$/u;
+  const FONT_FAMILY_HAS_ALNUM_RE = /[\p{L}0-9]/u;
+
+  function formatCustomFontFamilyCss(raw) {
+    if (typeof raw !== 'string') return '';
+    if (/[\x00-\x1f\x7f]/.test(raw)) return '';
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.length > 120) return '';
+    const parts = trimmed.split(',');
+    if (parts.length > 5) return '';
+    const formatted = [];
+    for (let i = 0; i < parts.length; i += 1) {
+      let seg = parts[i].trim();
+      if (
+        seg.length >= 2 &&
+        ((seg[0] === '"' && seg[seg.length - 1] === '"') ||
+          (seg[0] === "'" && seg[seg.length - 1] === "'"))
+      ) {
+        seg = seg.slice(1, -1).trim();
+      }
+      seg = seg.replace(/ {2,}/g, ' ');
+      if (
+        !seg ||
+        !FONT_FAMILY_SEGMENT_RE.test(seg) ||
+        !FONT_FAMILY_HAS_ALNUM_RE.test(seg) ||
+        CSS_DISALLOWED_FONT_KEYWORDS.has(seg.toLowerCase())
+      ) {
+        return '';
+      }
+      formatted.push(CSS_GENERIC_FONT_FAMILIES.has(seg.toLowerCase()) ? seg.toLowerCase() : `"${seg}"`);
+    }
+    return formatted.join(', ');
+  }
+
   function applyRootAttrs() {
     if (destroyed) return;
     const html = document.documentElement;
@@ -829,7 +879,7 @@
     setHtmlAttr('data-ag-cs-sidebar-compact', runtime.cfg.sidebarCompact === true ? 'on' : 'off');
     const sidebarGlassOpacity = Number.isInteger(runtime.cfg.sidebarGlassOpacity)
       ? Math.max(0, Math.min(100, runtime.cfg.sidebarGlassOpacity))
-      : 100;
+      : 0;
     const sidebarGlassMode =
       runtime.cfg.glassEffect !== false && sidebarGlassOpacity < 100
         ? 'frosted'
@@ -855,6 +905,22 @@
       html.style?.removeProperty?.('--ag-cs-sidebar-glass-alpha');
       html.style?.removeProperty?.('--ag-cs-sidebar-glass-filter');
     }
+    const chatFontCss = formatCustomFontFamilyCss(runtime.cfg.chatFontFamily);
+    if (chatFontCss) {
+      setHtmlAttr('data-ag-cs-chat-font', 'on');
+      html.style?.setProperty?.('--ag-cs-chat-font', chatFontCss);
+    } else {
+      removeHtmlAttr('data-ag-cs-chat-font');
+      html.style?.removeProperty?.('--ag-cs-chat-font');
+    }
+    const codeFontCss = formatCustomFontFamilyCss(runtime.cfg.codeFontFamily);
+    if (codeFontCss) {
+      setHtmlAttr('data-ag-cs-code-font', 'on');
+      html.style?.setProperty?.('--ag-cs-code-font', codeFontCss);
+    } else {
+      removeHtmlAttr('data-ag-cs-code-font');
+      html.style?.removeProperty?.('--ag-cs-code-font');
+    }
     removeHtmlAttr('data-ag-cs-hud-compact');
     setHtmlAttr('data-ag-cs-effort-slider', nextEffortEnabled ? 'on' : 'off');
     const effortStyleMode = effortCore?.normalizeEffortStyle
@@ -876,11 +942,13 @@
       refreshOpenContextPopover();
     }
     lastHudPolishAttr = nextHudPolishAttr;
-    const officialHostLocale = detectOfficialHostLocale();
+    const rawOfficialHostLocale = detectOfficialHostLocale();
+    const hostUiTranslation = isHostUiTranslationEnabled();
+    const effectiveOfficialYieldLocale = hostUiTranslation ? rawOfficialHostLocale : '';
     setHtmlAttr('data-ag-cs-lang', lang);
     const isCjk =
       (i18nCore && typeof i18nCore.isCjkLanguage === 'function' ? i18nCore.isCjkLanguage(lang) : isZh()) ||
-      /^(?:zh|ja|ko|yue)(?:[-_]|$)/i.test(officialHostLocale);
+      /^(?:zh|ja|ko|yue)(?:[-_]|$)/i.test(rawOfficialHostLocale);
     if (isCjk) setHtmlAttr('data-ag-cs-cjk', '1');
     else removeHtmlAttr('data-ag-cs-cjk');
 
@@ -904,26 +972,37 @@
     const prevLang = lastAppliedLang;
     const prevPackKey = lastAppliedI18nPackKey;
     const prevOfficialHostLocale = lastOfficialHostLocale;
+    const prevHostUiTranslation = lastHostUiTranslation;
     const translatorOfficialLocale = domTranslator?.officialHostLocale || '';
     const packChanged = nextPackKey !== prevPackKey;
-    const officialChanged =
-      officialHostLocale !== prevOfficialHostLocale ||
-      (Boolean(domTranslator) && officialHostLocale !== translatorOfficialLocale);
+    const effectiveYieldChanged =
+      effectiveOfficialYieldLocale !== prevOfficialHostLocale ||
+      (Boolean(domTranslator) && effectiveOfficialYieldLocale !== translatorOfficialLocale);
+    const hostUiToggleChanged = hostUiTranslation !== prevHostUiTranslation;
+    const officialChanged = effectiveYieldChanged || hostUiToggleChanged;
     activeI18nPackOverride = nextPackOverride;
     const depth = runtime.cfg.translationDepth === 'keep-terms' ? 'keep-terms' : 'full';
     if (lang !== prevLang || packChanged || depth !== lastTranslationDepth || officialChanged) {
       lastTranslationDepth = depth;
       lastAppliedLang = lang;
       lastAppliedI18nPackKey = nextPackKey;
-      lastOfficialHostLocale = officialHostLocale;
+      lastOfficialHostLocale = effectiveOfficialYieldLocale;
+      lastHostUiTranslation = hostUiTranslation;
       if (typeof window !== 'undefined' && window.__agI18n && typeof window.__agI18n.revert === 'function') {
         try {
           window.__agI18n.revert();
         } catch {}
       }
-      if (domTranslator && typeof domTranslator.setLanguage === 'function') {
-        domTranslator.setLanguage(lang, document, packChanged || officialChanged, depth);
+      if (domTranslator) {
+        if (!hostUiTranslation) {
+          if (typeof domTranslator.revert === 'function') domTranslator.revert(document);
+        } else if (typeof domTranslator.setLanguage === 'function') {
+          domTranslator.setLanguage(lang, document, packChanged || effectiveYieldChanged || hostUiToggleChanged, depth);
+        }
       }
+      // Reconcile data-ag-cs-cjk after revert/setLanguage so CJK Studio widgets & CJK hosts stay accurate.
+      if (isCjk) setHtmlAttr('data-ag-cs-cjk', '1');
+      else removeHtmlAttr('data-ag-cs-cjk');
       if (prevLang !== '') {
         refreshOpenUiForLanguage();
       }
@@ -953,7 +1032,7 @@
     readOrchestratorPrefHint, syncOrRestoreOrchestratorPlanner, rememberStandardModel,
     clockCleanups, setTimeout, clearTimeout, setInterval, clearInterval, requestAnimationFrame,
     cancelAnimationFrame, snapshotWaiters, saveSetting, getLang, detectOfficialHostLocale,
-    getLastOfficialHostLocale: () => lastOfficialHostLocale, uiText, fmtBucketReset,
+    getEffectiveOfficialYieldLocale, getLastOfficialHostLocale: () => lastOfficialHostLocale, uiText, fmtBucketReset,
     detectHostTheme, isDarkTheme, cleanupLegacyAuroraArtifacts, effortCutCache,
     invalidateEffortCutCache, cancelPendingEffortBadgeRaf, isEffortSliderEnabled,
     syncWindowsTitleBarOverlay, onWindowFocusTitleBar, applyRootAttrs, syncSystemPaletteListener,

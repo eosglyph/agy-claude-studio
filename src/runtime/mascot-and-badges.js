@@ -2401,7 +2401,7 @@
     let topBar = card.querySelector('.ag-cs-hud-top-bar');
     if (runtime.cfg.hudTopBar === true) {
       if (!topBar) topBar = createTopHud(card);
-      const topBarMode = runtime.cfg.hudTopBarMode === 'used' ? 'used' : 'remaining';
+      const topBarMode = runtime.cfg.hudTopBarMode === 'remaining' ? 'remaining' : 'used';
       const ctxRemPctRound = Math.round(ring.contextRemainingPct);
       const ctxUsedPctRound = Math.round(ring.contextUsedPct);
       const isLowCtx = Boolean((d.calls > 0 || ring.usedTokens > 0) && ring.contextRemainingPct <= 20);

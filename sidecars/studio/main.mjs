@@ -17,6 +17,7 @@ import {
   resetI18nPackApi,
 } from './server/sync-apis.mjs';
 import {
+  openNativeSettingInHost,
   openUsageMonitorPaneInHost,
   showScriptOutputInHostChat,
   openSideQuestionInHost,
@@ -51,6 +52,7 @@ import {
 } from './server/smart-rename.mjs';
 import { readStudioHtml, createStudioHtmlSnapshot } from './server/html-bundle.mjs';
 import { createUpgradeState } from './server/upgrade-state.mjs';
+import { listSystemFontsApi } from './server/host-services.mjs';
 
 const NO_STORE_HEADERS = { 'Cache-Control': 'no-store, no-cache, must-revalidate', 'Referrer-Policy': 'no-referrer' };
 
@@ -116,7 +118,16 @@ function registerStudioApis(app, ResponseClass = globalThis.Response, options = 
 
   // The host SDK passes only data to callbacks and skips its UI-token check on GET.
   const api = (route, handler) => app.api(route, handler, 'POST');
-  api('/api/status', async () => getStudioStatus({ upgradeState: upgradeState.getState() }));
+  api('/api/status', async () => getStudioStatus({
+    upgradeState: upgradeState.getState(),
+    canCommit,
+    configPath,
+    detectOfficialHostLocaleFn: options.detectOfficialHostLocaleFn,
+    detectNativeContextRingEnabledFn: options.detectNativeContextRingEnabledFn,
+    injectOnceFn: options.reinjectOnceFn || null,
+    checkGenerationDriftFn: options.checkGenerationDriftFn || null,
+  }));
+  api('/api/system-fonts', async (data) => listSystemFontsApi({ refresh: Boolean(data?.refresh) }));
   api('/api/config', guardWrite(async (data) => applyConfigUpdate(data, {
     canCommit,
     getGuardError: () => upgradeState.getGuardError(),
@@ -148,6 +159,7 @@ function registerStudioApis(app, ResponseClass = globalThis.Response, options = 
     return { ok: true, removed };
   });
   api('/api/open-usage-monitor', async () => openUsageMonitorPaneInHost());
+  api('/api/open-native-setting', async (data) => openNativeSettingInHost(data));
   api('/api/check-update', async (data) => {
     if (upgradeState.isUpdating()) {
       return upgradeState.getGuardError();
@@ -483,4 +495,12 @@ export {
   openInspectorFileApi,
   performEnvironmentActionApi,
 } from './server/workspace-inspector.mjs';
+export {
+  listSystemFontsApi,
+  normalizeSystemFontList,
+  parseFcListFamilies,
+  parseWindowsRegistryFontNames,
+  extractFontNamesFromFilenames,
+  clearSystemFontsCache,
+} from './server/host-services.mjs';
 export { registerStudioPage, registerStudioApis, startStudioSidecar };

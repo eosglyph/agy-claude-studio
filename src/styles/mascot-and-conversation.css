@@ -348,17 +348,196 @@ html[data-ag-cs-style]:not([data-ag-cs-palette="host"]) [data-testid="planner-re
 
 /* Compact conversation: use ordinary positive gaps and margins in native
    message flow. Do not change list items, counters, code blocks or positioning. */
-html[data-ag-cs-style][data-ag-cs-compact-chat="1"] [data-testid="conversation-view"] [data-step-rows="true"] {
+html[data-ag-cs-style][data-ag-cs-compact-chat="1"] [data-testid="conversation-view"] [data-quotable-root] > .gap-y-3 {
   row-gap: 0.45rem;
 }
+html[data-ag-cs-style][data-ag-cs-compact-chat="1"] [data-testid="conversation-view"] [data-step-rows="true"].gap-3 {
+  row-gap: 0.35rem;
+}
 html[data-ag-cs-style][data-ag-cs-compact-chat="1"] [data-testid="conversation-view"] [data-testid="user-input-step"] {
-  margin-block: 0.2rem;
+  margin-block: 0.15rem;
+  padding-block: 0.3rem 0.1rem;
+}
+html[data-ag-cs-style][data-ag-cs-compact-chat="1"] [data-testid="conversation-view"] [data-testid="turn-cards-container"] {
+  row-gap: 0.2rem;
   padding-block: 0.15rem;
 }
-html[data-ag-cs-style][data-ag-cs-compact-chat="1"] [data-testid="conversation-view"] [data-testid="agent-response"] .select-text.md-divider-spacing {
-  row-gap: 0.3rem;
+html[data-ag-cs-style][data-ag-cs-compact-chat="1"] [data-testid="conversation-view"] [data-testid="planner-response-text"] {
+  padding-block: 0.125rem;
 }
-html[data-ag-cs-style][data-ag-cs-compact-chat="1"] [data-testid="conversation-view"] [data-testid="planner-response-text"] > p,
-html[data-ag-cs-style][data-ag-cs-compact-chat="1"] [data-testid="conversation-view"] [data-testid="agent-response"] .select-text.md-divider-spacing > p {
-  margin-block: 0.25em;
+html[data-ag-cs-style][data-ag-cs-compact-chat="1"] [data-testid="conversation-view"] [data-testid="agent-response"] .select-text.md-divider-spacing {
+  row-gap: 0.25rem;
+}
+
+/* Custom conversation prose font (user bubbles + assistant Markdown prose only;
+   preserves host --font-sans fallback, beats descendant .font-sans utilities, and never touches icons, copy buttons, composer, or editors) */
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] [data-testid="user-message-bubble"],
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] [data-testid="user-message-bubble"] .font-sans,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] [data-testid="user-message-content"],
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] [data-testid="user-message-content"] .font-sans,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] .agy-user-bubble,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] .agy-user-bubble .font-sans,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] [data-testid="planner-response-text"],
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] [data-testid="planner-response-text"] .font-sans,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] .planner-response-text,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] .planner-response-text .font-sans,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] [data-testid="agent-response"] .select-text,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] [data-testid="agent-response"] .select-text .font-sans {
+  font-family: var(--ag-cs-chat-font), var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif) !important;
+}
+
+/* Keep chat code (including plain <pre>, inline <code>, .font-mono, and highlighted .code-block) on host monospace
+   when only chatFontFamily is active and codeFontFamily is unset */
+html[data-ag-cs-style][data-ag-cs-chat-font="on"]:not([data-ag-cs-code-font="on"]) [data-testid="user-message-bubble"] pre,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"]:not([data-ag-cs-code-font="on"]) [data-testid="user-message-bubble"] code,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"]:not([data-ag-cs-code-font="on"]) [data-testid="user-message-bubble"] .font-mono,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"]:not([data-ag-cs-code-font="on"]) [data-testid="user-message-bubble"] .md-code-surface .code-block,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"]:not([data-ag-cs-code-font="on"]) [data-testid="user-message-bubble"] .md-code-surface .code-block .line-content,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"]:not([data-ag-cs-code-font="on"]) [data-testid="user-message-content"] pre,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"]:not([data-ag-cs-code-font="on"]) [data-testid="user-message-content"] code,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"]:not([data-ag-cs-code-font="on"]) [data-testid="user-message-content"] .font-mono,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"]:not([data-ag-cs-code-font="on"]) [data-testid="user-message-content"] .md-code-surface .code-block,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"]:not([data-ag-cs-code-font="on"]) [data-testid="user-message-content"] .md-code-surface .code-block .line-content,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"]:not([data-ag-cs-code-font="on"]) .agy-user-bubble pre,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"]:not([data-ag-cs-code-font="on"]) .agy-user-bubble code,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"]:not([data-ag-cs-code-font="on"]) .agy-user-bubble .font-mono,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"]:not([data-ag-cs-code-font="on"]) .agy-user-bubble .md-code-surface .code-block,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"]:not([data-ag-cs-code-font="on"]) .agy-user-bubble .md-code-surface .code-block .line-content,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"]:not([data-ag-cs-code-font="on"]) [data-testid="planner-response-text"] pre,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"]:not([data-ag-cs-code-font="on"]) [data-testid="planner-response-text"] code,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"]:not([data-ag-cs-code-font="on"]) [data-testid="planner-response-text"] .font-mono,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"]:not([data-ag-cs-code-font="on"]) [data-testid="planner-response-text"] .md-code-surface .code-block,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"]:not([data-ag-cs-code-font="on"]) [data-testid="planner-response-text"] .md-code-surface .code-block .line-content,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"]:not([data-ag-cs-code-font="on"]) .planner-response-text pre,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"]:not([data-ag-cs-code-font="on"]) .planner-response-text code,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"]:not([data-ag-cs-code-font="on"]) .planner-response-text .font-mono,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"]:not([data-ag-cs-code-font="on"]) .planner-response-text .md-code-surface .code-block,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"]:not([data-ag-cs-code-font="on"]) .planner-response-text .md-code-surface .code-block .line-content,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"]:not([data-ag-cs-code-font="on"]) [data-testid="agent-response"] .select-text pre,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"]:not([data-ag-cs-code-font="on"]) [data-testid="agent-response"] .select-text code,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"]:not([data-ag-cs-code-font="on"]) [data-testid="agent-response"] .select-text .font-mono,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"]:not([data-ag-cs-code-font="on"]) [data-testid="agent-response"] .select-text .md-code-surface .code-block,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"]:not([data-ag-cs-code-font="on"]) [data-testid="agent-response"] .select-text .md-code-surface .code-block .line-content {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace) !important;
+}
+
+/* Custom conversation code font (inline code, plain <pre>, .font-mono, and fenced/highlighted code blocks in chat only;
+   preserves host --font-mono fallback and never touches copy buttons, headers, IDE editors, terminal, or home ripple) */
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="user-message-bubble"] pre,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="user-message-bubble"] code,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="user-message-bubble"] .font-mono,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="user-message-bubble"] .md-code-surface .code-block,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="user-message-bubble"] .md-code-surface .code-block .line-content,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="user-message-content"] pre,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="user-message-content"] code,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="user-message-content"] .font-mono,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="user-message-content"] .md-code-surface .code-block,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="user-message-content"] .md-code-surface .code-block .line-content,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] .agy-user-bubble pre,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] .agy-user-bubble code,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] .agy-user-bubble .font-mono,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] .agy-user-bubble .md-code-surface .code-block,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] .agy-user-bubble .md-code-surface .code-block .line-content,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="planner-response-text"] pre,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="planner-response-text"] code,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="planner-response-text"] .font-mono,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="planner-response-text"] .md-code-surface .code-block,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="planner-response-text"] .md-code-surface .code-block .line-content,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] .planner-response-text pre,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] .planner-response-text code,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] .planner-response-text .font-mono,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] .planner-response-text .md-code-surface .code-block,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] .planner-response-text .md-code-surface .code-block .line-content,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="agent-response"] .select-text pre,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="agent-response"] .select-text code,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="agent-response"] .select-text .font-mono,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="agent-response"] .select-text .md-code-surface .code-block,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="agent-response"] .select-text .md-code-surface .code-block .line-content {
+  font-family: var(--ag-cs-code-font), var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace) !important;
+}
+
+/* Keep buttons, toolbars, code-block headers, and Studio cards on host UI font (symmetric across all chat containers;
+   placed after prose & pre/code rules so headers/buttons inside <pre><div class="md-code-surface"> always stay native) */
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] [data-testid="user-message-bubble"] button,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] [data-testid="user-message-bubble"] [role="button"],
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] [data-testid="user-message-bubble"] [role="toolbar"],
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] [data-testid="user-message-bubble"] .md-code-surface > :first-child:not(.code-block),
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] [data-testid="user-message-bubble"] .md-code-surface > :first-child:not(.code-block) .font-sans,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] [data-testid="user-message-content"] button,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] [data-testid="user-message-content"] [role="button"],
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] [data-testid="user-message-content"] [role="toolbar"],
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] [data-testid="user-message-content"] .md-code-surface > :first-child:not(.code-block),
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] [data-testid="user-message-content"] .md-code-surface > :first-child:not(.code-block) .font-sans,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] .agy-user-bubble button,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] .agy-user-bubble [role="button"],
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] .agy-user-bubble [role="toolbar"],
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] .agy-user-bubble .md-code-surface > :first-child:not(.code-block),
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] .agy-user-bubble .md-code-surface > :first-child:not(.code-block) .font-sans,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] [data-testid="planner-response-text"] button,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] [data-testid="planner-response-text"] [role="button"],
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] [data-testid="planner-response-text"] [role="toolbar"],
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] [data-testid="planner-response-text"] .md-code-surface > :first-child:not(.code-block),
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] [data-testid="planner-response-text"] .md-code-surface > :first-child:not(.code-block) .font-sans,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] [data-testid="planner-response-text"] .ag-cs-compact-plan-card,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] .planner-response-text button,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] .planner-response-text [role="button"],
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] .planner-response-text [role="toolbar"],
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] .planner-response-text .md-code-surface > :first-child:not(.code-block),
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] .planner-response-text .md-code-surface > :first-child:not(.code-block) .font-sans,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] .planner-response-text .ag-cs-compact-plan-card,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] [data-testid="agent-response"] .select-text button,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] [data-testid="agent-response"] .select-text [role="button"],
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] [data-testid="agent-response"] .select-text [role="toolbar"],
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] [data-testid="agent-response"] .select-text .md-code-surface > :first-child:not(.code-block),
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] [data-testid="agent-response"] .select-text .md-code-surface > :first-child:not(.code-block) .font-sans,
+html[data-ag-cs-style][data-ag-cs-chat-font="on"] [data-testid="agent-response"] .select-text .ag-cs-compact-plan-card,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="user-message-bubble"] .md-code-surface > :first-child:not(.code-block),
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="user-message-bubble"] .md-code-surface > :first-child:not(.code-block) .font-sans,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="user-message-bubble"] .md-code-surface button,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="user-message-bubble"] .md-code-surface [role="button"],
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="user-message-bubble"] .md-code-surface [role="toolbar"],
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="user-message-bubble"] pre button,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="user-message-bubble"] pre [role="button"],
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="user-message-bubble"] pre [role="toolbar"],
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="user-message-content"] .md-code-surface > :first-child:not(.code-block),
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="user-message-content"] .md-code-surface > :first-child:not(.code-block) .font-sans,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="user-message-content"] .md-code-surface button,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="user-message-content"] .md-code-surface [role="button"],
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="user-message-content"] .md-code-surface [role="toolbar"],
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="user-message-content"] pre button,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="user-message-content"] pre [role="button"],
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="user-message-content"] pre [role="toolbar"],
+html[data-ag-cs-style][data-ag-cs-code-font="on"] .agy-user-bubble .md-code-surface > :first-child:not(.code-block),
+html[data-ag-cs-style][data-ag-cs-code-font="on"] .agy-user-bubble .md-code-surface > :first-child:not(.code-block) .font-sans,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] .agy-user-bubble .md-code-surface button,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] .agy-user-bubble .md-code-surface [role="button"],
+html[data-ag-cs-style][data-ag-cs-code-font="on"] .agy-user-bubble .md-code-surface [role="toolbar"],
+html[data-ag-cs-style][data-ag-cs-code-font="on"] .agy-user-bubble pre button,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] .agy-user-bubble pre [role="button"],
+html[data-ag-cs-style][data-ag-cs-code-font="on"] .agy-user-bubble pre [role="toolbar"],
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="planner-response-text"] .md-code-surface > :first-child:not(.code-block),
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="planner-response-text"] .md-code-surface > :first-child:not(.code-block) .font-sans,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="planner-response-text"] .md-code-surface button,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="planner-response-text"] .md-code-surface [role="button"],
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="planner-response-text"] .md-code-surface [role="toolbar"],
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="planner-response-text"] pre button,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="planner-response-text"] pre [role="button"],
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="planner-response-text"] pre [role="toolbar"],
+html[data-ag-cs-style][data-ag-cs-code-font="on"] .planner-response-text .md-code-surface > :first-child:not(.code-block),
+html[data-ag-cs-style][data-ag-cs-code-font="on"] .planner-response-text .md-code-surface > :first-child:not(.code-block) .font-sans,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] .planner-response-text .md-code-surface button,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] .planner-response-text .md-code-surface [role="button"],
+html[data-ag-cs-style][data-ag-cs-code-font="on"] .planner-response-text .md-code-surface [role="toolbar"],
+html[data-ag-cs-style][data-ag-cs-code-font="on"] .planner-response-text pre button,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] .planner-response-text pre [role="button"],
+html[data-ag-cs-style][data-ag-cs-code-font="on"] .planner-response-text pre [role="toolbar"],
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="agent-response"] .select-text .md-code-surface > :first-child:not(.code-block),
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="agent-response"] .select-text .md-code-surface > :first-child:not(.code-block) .font-sans,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="agent-response"] .select-text .md-code-surface button,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="agent-response"] .select-text .md-code-surface [role="button"],
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="agent-response"] .select-text .md-code-surface [role="toolbar"],
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="agent-response"] .select-text pre button,
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="agent-response"] .select-text pre [role="button"],
+html[data-ag-cs-style][data-ag-cs-code-font="on"] [data-testid="agent-response"] .select-text pre [role="toolbar"] {
+  font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif) !important;
 }

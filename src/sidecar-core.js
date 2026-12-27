@@ -235,13 +235,18 @@
 
     let currentLang = normalize(base.language, 'zh-CN');
     let depth = base.translationDepth === 'keep-terms' ? 'keep-terms' : 'full';
-    let lastOfficialHostLocale = '';
+    let hostUiTranslation = base.hostUiTranslation !== false;
+    let lastEffectiveOfficialYield = '';
     let officialLangObserver = null;
 
     function detectOfficialLocale() {
       return i18nCore && typeof i18nCore.detectOfficialHostLocale === 'function'
         ? i18nCore.detectOfficialHostLocale(win)
         : '';
+    }
+
+    function getEffectiveOfficialYield(cfg = base) {
+      return cfg?.hostUiTranslation !== false ? detectOfficialLocale() : '';
     }
 
     function applyConfig(nextBase, forceInitial = false) {
@@ -259,21 +264,29 @@
 
       const nextLang = normalize(nextBase?.language, 'zh-CN');
       const nextDepth = nextBase?.translationDepth === 'keep-terms' ? 'keep-terms' : 'full';
-      const nextOfficialHostLocale = detectOfficialLocale();
+      const nextHostUiTranslation = nextBase?.hostUiTranslation !== false;
+      const nextEffectiveOfficialYield = nextHostUiTranslation ? detectOfficialLocale() : '';
       const translatorOfficialLocale = domTranslator?.officialHostLocale || '';
-      const officialChanged =
-        nextOfficialHostLocale !== lastOfficialHostLocale ||
-        (Boolean(domTranslator) && nextOfficialHostLocale !== translatorOfficialLocale);
+      const effectiveYieldChanged =
+        nextEffectiveOfficialYield !== lastEffectiveOfficialYield ||
+        (Boolean(domTranslator) && nextEffectiveOfficialYield !== translatorOfficialLocale);
+      const hostUiToggleChanged = nextHostUiTranslation !== hostUiTranslation;
+      const officialChanged = effectiveYieldChanged || hostUiToggleChanged;
       const changed = forceInitial || nextLang !== currentLang || nextDepth !== depth || packChanged || officialChanged;
       currentLang = nextLang;
       depth = nextDepth;
-      lastOfficialHostLocale = nextOfficialHostLocale;
+      hostUiTranslation = nextHostUiTranslation;
+      lastEffectiveOfficialYield = nextEffectiveOfficialYield;
 
       if (doc?.documentElement) {
         doc.documentElement.setAttribute('data-ag-cs-lang', currentLang);
       }
       if (changed && domTranslator && doc) {
-        domTranslator.setLanguage(currentLang, doc, packChanged || officialChanged, depth);
+        if (!hostUiTranslation) {
+          domTranslator.revert(doc);
+        } else {
+          domTranslator.setLanguage(currentLang, doc, packChanged || effectiveYieldChanged || hostUiToggleChanged, depth);
+        }
       }
     }
 
@@ -283,13 +296,13 @@
     if (typeof MO === 'function' && doc?.documentElement) {
       officialLangObserver = new MO(() => {
         if (disposed) return;
-        const nextOfficial = detectOfficialLocale();
+        const nextEffectiveYield = getEffectiveOfficialYield(base);
         const currentYield = doc?.documentElement?.getAttribute?.('data-ag-cs-i18n-yield') || '';
         const translatorOfficial = domTranslator?.officialHostLocale || '';
         if (
-          nextOfficial !== lastOfficialHostLocale ||
-          nextOfficial !== currentYield ||
-          (Boolean(domTranslator) && nextOfficial !== translatorOfficial)
+          nextEffectiveYield !== lastEffectiveOfficialYield ||
+          nextEffectiveYield !== currentYield ||
+          (Boolean(domTranslator) && nextEffectiveYield !== translatorOfficial)
         ) {
           applyConfig(base);
         }

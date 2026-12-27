@@ -206,7 +206,7 @@
           currentConfig?.sidebarGlass === false &&
           (!Number.isInteger(currentConfig?.configSchemaVersion) || currentConfig.configSchemaVersion < 3);
         const rawOpacity = isLegacyV2Solid ? 100 : Number(previewOpacity);
-        const glassOpacity = Number.isFinite(rawOpacity) ? Math.max(0, Math.min(100, Math.round(rawOpacity))) : 100;
+        const glassOpacity = Number.isFinite(rawOpacity) ? Math.max(0, Math.min(100, Math.round(rawOpacity))) : 0;
         const glassMode =
           currentConfig?.glassEffect !== false && glassOpacity < 100
             ? 'frosted'

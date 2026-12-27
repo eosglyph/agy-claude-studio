@@ -1,7 +1,14 @@
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.__agCsPeriodicCore = factory();
-})(typeof globalThis !== 'undefined' ? globalThis : window, function () {
+  if (typeof module === 'object' && module.exports) {
+    let effortCore = null;
+    try {
+      effortCore = require('./effort-core.js');
+    } catch {}
+    module.exports = factory(effortCore);
+  } else {
+    root.__agCsPeriodicCore = factory(root.__agCsEffortCore);
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : window, function (effortCore) {
   const PERIODIC_ELEMENTS = Object.freeze([
     // Row 1
     { row: 1, col: 1, num: 1, symbol: 'H', name: 'Hydrogen' },
@@ -253,22 +260,64 @@
     ultra: 8,
   };
 
+  const FALLBACK_CONTEXT_SUFFIX_RE =
+    /\s*([·•]\s*(?:\d+(?:\.\d+)?\s*[kKmM](?:\s*(?:ctx|context|tokens?))?|standard|extended))\s*$/i;
+  const FALLBACK_DANGLING_SEP_RE = /[-–—·•:：/\\|]\s*$/;
+
   function parseOptionEffort(label) {
     const raw = String(label || '').trim();
-    const m = raw.match(
-      /^(.+?)\s*(?:\((None|Off|Minimal|Light|Low|Medium|Extra\s+High|High|Extra|XHigh|Max|Ultra)\)|\s+(None|Off|Minimal|Light|Low|Medium|Extra\s+High|High|Extra|XHigh|Max|Ultra))\s*$/i
-    );
-    if (!m) {
-      return { base: raw, effortId: '', effortDisplay: '' };
+    if (!raw) return { base: '', effortId: '', effortDisplay: '' };
+    if (effortCore && typeof effortCore.parseModelLabelEffortDetail === 'function') {
+      const parsed = effortCore.parseModelLabelEffortDetail(raw);
+      if (!parsed.effort) {
+        return { base: raw, effortId: '', effortDisplay: '' };
+      }
+      const effortId = parsed.effort;
+      const effortDisplay =
+        EFFORT_DISPLAY_MAP[parsed.rawEffort] ||
+        EFFORT_DISPLAY_MAP[effortId] ||
+        parsed.rawEffort ||
+        effortId;
+      const base = parsed.contextSuffix ? `${parsed.base} ${parsed.contextSuffix}` : parsed.base;
+      return {
+        base,
+        effortId,
+        effortDisplay,
+      };
     }
-    const rawEff = (m[2] || m[3] || '').toLowerCase().replace(/\s+/g, ' ');
-    const effortId = rawEff === 'extra' || rawEff === 'extra high' ? 'xhigh' : rawEff;
-    const effortDisplay = EFFORT_DISPLAY_MAP[rawEff] || m[2] || m[3] || rawEff;
-    return {
-      base: m[1].trim(),
-      effortId,
-      effortDisplay,
-    };
+    const ctxMatch = raw.match(FALLBACK_CONTEXT_SUFFIX_RE);
+    const body = ctxMatch ? raw.slice(0, ctxMatch.index).trim() : raw;
+    const contextSuffix = ctxMatch ? ctxMatch[1].replace(/\s+/g, ' ').trim() : '';
+    const m = body.match(
+      /^(.+?)\s*(?:\(\s*(None|Off|Minimal|Light|Low|Medium|Extra\s+High|High|Extra|XHigh|Max|Ultra)(?:\s+Thinking)?\s*\)|\s+(None|Off|Minimal|Light|Low|Medium|Extra\s+High|High|Extra|XHigh|Max|Ultra))\s*$/i
+    );
+    if (m) {
+      const rawEff = (m[2] || m[3] || '').toLowerCase().replace(/\s+/g, ' ');
+      const effortId = rawEff === 'extra' || rawEff === 'extra high' ? 'xhigh' : rawEff;
+      const effortDisplay = EFFORT_DISPLAY_MAP[rawEff] || m[2] || m[3] || rawEff;
+      const base = contextSuffix ? `${m[1].trim()} ${contextSuffix}` : m[1].trim();
+      return {
+        base,
+        effortId,
+        effortDisplay,
+      };
+    }
+    const zh = body.match(/^(.+?)\s*(?:\(\s*([低中高])\s*\)|（\s*([低中高])\s*）|\s+([低中高]))\s*$/);
+    if (zh) {
+      const baseText = zh[1].trim();
+      const zhTok = zh[2] || zh[3] || zh[4] || '';
+      const isBareSuffix = Boolean(zh[4]);
+      const zhMap = { 低: 'low', 中: 'medium', 高: 'high' };
+      const effortId = zhMap[zhTok] || '';
+      if (effortId && baseText && (!isBareSuffix || !FALLBACK_DANGLING_SEP_RE.test(baseText))) {
+        return {
+          base: contextSuffix ? `${baseText} ${contextSuffix}` : baseText,
+          effortId,
+          effortDisplay: EFFORT_DISPLAY_MAP[effortId] || zhTok,
+        };
+      }
+    }
+    return { base: raw, effortId: '', effortDisplay: '' };
   }
 
   function matchGemini4Element(baseName, modelId) {

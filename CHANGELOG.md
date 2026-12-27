@@ -2,6 +2,48 @@
 
 All notable changes to **Claude Studio (`agy-claude-studio`)** and its upstream base **AGY Claude Style (`0DNANCY/agy-claude-style`)** are documented in this file.
 
+## [v2.8.1] - 2026-12-27
+
+> [中文](#v281-更新亮点) · [English](#whats-new-in-v281)
+
+### v2.8.1 更新亮点
+
+`v2.8.1` 是一个聚焦统计准确性与新版 Antigravity 兼容性的修复版本：消除首页用量统计中 `@[Quote]` 侧栏追问与 Swarm 子代理分叉重复计算父会话 Token 的虚增问题（[#61](https://github.com/eosglyph/agy-claude-studio/issues/61) / [#63](https://github.com/eosglyph/agy-claude-studio/pull/63)）；适配 Antigravity 原生中文思考档位（低 / 中 / 高）并修复紧凑对话排版间距异常（[#64](https://github.com/eosglyph/agy-claude-studio/issues/64)）；新增「宿主界面翻译注入」显式开关（启动检测到官方多语言时自动关闭并给出明确提示）及原生上下文圆环未开启时的「前往原生设置 ↗」直达引导；并在「实验室」新增可选的对话正文 / 代码自定义字体（支持本机字体按需下拉与模糊匹配，[#60](https://github.com/eosglyph/agy-claude-studio/issues/60)）。
+
+#### 问题修复
+
+- **修复 `@[Quote]` 侧栏追问与子 Agent 分叉重复统计父会话历史 Token（[#61](https://github.com/eosglyph/agy-claude-studio/issues/61)、[#63](https://github.com/eosglyph/agy-claude-studio/pull/63)）**：完整支持侧栏追问与子代理分叉的血缘识别、旧缓存有界迁移与反序大型子分叉去重，同时避免对无关独立大历史发起多余全量读取，并在完整轨迹异常降级时保留已知轻读数据（感谢 [@BrickerP](https://github.com/BrickerP) 定位与贡献 [#63](https://github.com/eosglyph/agy-claude-studio/pull/63)）。
+- **修复 Antigravity 原生中文思考档位（低 / 中 / 高）下思考滑块失效与周期表拆分问题（[#64](https://github.com/eosglyph/agy-claude-studio/issues/64)）**：统一兼容宿主原生中文及英文思考档位，修复底栏高亮、行内滑块拦截、停靠胶囊隐藏原生尾标及周期表同族合并，同时保留带 `· 1M` 上下文后缀的独立分组并避免误命中普通中文文案（感谢 [@Purfeather](https://github.com/Purfeather) 反馈与定位 [#64](https://github.com/eosglyph/agy-claude-studio/issues/64)）。
+- **修复紧凑对话排版间距反向撑大并补齐新版模型选择器适配**：修正开启紧凑排版后段距与消息间距反而变大的样式问题，适配新版模型选择器面板，并对齐侧栏透明度、顶部已用占比、停靠档位胶囊、紧凑编排图标、紧凑对话排版及空项目折叠的默认配置。
+- **新增「宿主界面翻译注入」开关与官方多语言启动自动关闭提示**：在「语言与翻译」页签提供显式总开关，启动检测到 Antigravity 官方非英文界面时自动关闭该开关并弹出提示；手动重新开启后仍保留官方多语言自动避让，切回官方英文后自动生效。
+- **新增原生上下文与配额指示器未开启引导**：在「用量统计 → 底栏统计与电量环」检测到宿主原生圆环未开启时，展示温和提示与「前往原生设置 ↗」快捷按钮，一键直达 Antigravity「外观 → 高级设置 → 上下文和配额指示器」。
+
+#### 实验室（实验性功能）
+
+- **新增对话正文与代码自定义字体（[#60](https://github.com/eosglyph/agy-claude-studio/issues/60)）**：在「设置 → 实验室」提供独立可清空的「对话正文字体」与「对话代码字体」输入项，支持聚焦时按需枚举本机已安装字体、模糊联想预览及相似字体一键采用；仅作用于对话正文与代码块，不影响按钮、编辑器与终端，留空或停用后立即恢复宿主原生字体。
+
+---
+
+### What's New in v2.8.1
+
+`v2.8.1` focuses on usage-accounting accuracy and compatibility with newer Antigravity builds: deduplicating inherited parent tokens in `@[Quote]` side-questions and Swarm subagent forks ([#61](https://github.com/eosglyph/agy-claude-studio/issues/61) / [#63](https://github.com/eosglyph/agy-claude-studio/pull/63)), supporting native Chinese thinking effort badges (`低 / 中 / 高`) and fixing compact chat spacing ([#64](https://github.com/eosglyph/agy-claude-studio/issues/64)), adding an explicit **Host UI Translation Injection** toggle (auto-disabled with a clear notice when official host localization is active) plus a one-click **Open Native Settings ↗** guide when Antigravity's native Context & Quota Indicator is off, and introducing experimental conversation prose/code font customization under **Labs** ([#60](https://github.com/eosglyph/agy-claude-studio/issues/60)).
+
+#### Bug Fixes
+
+- **Deduplicate Inherited History for `@[Quote]` Side-Questions & Subagent Forks ([#61](https://github.com/eosglyph/agy-claude-studio/issues/61), [#63](https://github.com/eosglyph/agy-claude-studio/pull/63))**: Recognizes side-question and subagent-fork lineage across fresh syncs, reverse-order large subagents, live in-memory snapshots, and bounded legacy-cache migration without triggering unnecessary full reads on unrelated orphans or overwriting valid light usage on degraded responses (thanks to [@BrickerP](https://github.com/BrickerP) for reporting and contributing [#63](https://github.com/eosglyph/agy-claude-studio/pull/63)).
+- **Fix Effort Slider & Periodic Grouping on Native Chinese Thinking Effort Badges ([#64](https://github.com/eosglyph/agy-claude-studio/issues/64))**: Recognizes Antigravity's native Chinese effort labels (`低 / 中 / 高`) alongside English badges across inline click interception, docked effort pill suffix hiding, and Periodic Table family grouping while keeping `· 1M` context families distinct and avoiding false positives on unrelated Chinese labels (thanks to [@Purfeather](https://github.com/Purfeather) for reporting [#64](https://github.com/eosglyph/agy-claude-studio/issues/64)).
+- **Fix Inverted Compact Chat Spacing & Align Defaults**: Tightens paragraph and turn spacing under Compact Chat Layout, adapts to the updated model-selector panel, and aligns default values for sidebar glass opacity, used-mode top bar, docked effort pill, compact orchestrator icon, compact chat layout, and empty-project collapse.
+- **Add Explicit Host UI Translation Toggle With Official i18n Auto-Disable Notice**: Adds a dedicated switch under **Language & Translation** that automatically turns off on startup when official non-English Antigravity localization is detected (showing a clear status notice and one-time toast), while preserving automatic official-i18n yield if re-enabled manually.
+- **Guide to Native Appearance Settings When Native Context Ring Is Off**: Detects when Antigravity's native Context & Quota Indicator is disabled and displays a concise hint with an **Open Native Settings ↗** button under **Usage Stats → Footer Stats & Quota Ring** that jumps directly to **Appearance → Advanced**.
+
+#### Labs (Experimental)
+
+- **Custom Conversation Prose & Code Fonts ([#60](https://github.com/eosglyph/agy-claude-studio/issues/60))**: Adds two independently clearable font inputs under **Settings → Labs** with on-demand local font enumeration, fuzzy combobox preview, and gentle match suggestions—strictly scoped to conversation prose and chat code blocks with clean teardown back to host defaults.
+
+**Full Changelog**: https://github.com/eosglyph/agy-claude-studio/compare/v2.8.0...v2.8.1
+
+---
+
 ## [v2.8.0] - 2026-12-25
 
 > [中文](#v280-更新亮点) · [English](#whats-new-in-v280)

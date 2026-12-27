@@ -33,7 +33,10 @@
         return;
       }
       if (data?.config) currentConfig = data.config;
-      if (typeof afterApply === 'function') afterApply();
+      if (toastKey === 'hostUiTranslation' && lastStatus) {
+        lastStatus = { ...lastStatus, officialI18nAutoDisabled: false };
+      }
+      if (typeof afterApply === 'function') afterApply(data);
       syncHostThemeAttr();
       if (currentConfig?.palette === 'host' || currentConfig?.paletteFollowSystem === true) {
         requestHostThemeFromParent();
@@ -95,10 +98,13 @@
         { [key]: value },
         key,
         { key, value },
-        () => {
+        (data) => {
           if (key === 'sidebarGlassOpacity') {
             sidebarGlassDragging = false;
             sidebarGlassDraftOpacity = null;
+          }
+          if ((key === 'chatFontFamily' || key === 'codeFontFamily') && data?.ok && typeof fontDrafts === 'object' && fontDrafts) {
+            delete fontDrafts[key];
           }
         },
         () => {
@@ -134,6 +140,17 @@
         syncHostThemeAttr();
         renderStaticChrome();
         renderForm(getEffectiveConfig());
+        if (
+          st?.officialI18nAutoDisabled === true &&
+          st?.officialHostLocale &&
+          !officialI18nAutoDisabledToastShown
+        ) {
+          officialI18nAutoDisabledToastShown = true;
+          const t = getT();
+          if (typeof t.officialI18nAutoDisabledToast === 'function') {
+            showToast(t.officialI18nAutoDisabledToast(st.officialHostLocale));
+          }
+        }
         if (!notifyLoaded && !notifyDirty) {
           void loadNotifyConfig();
         }
@@ -146,6 +163,34 @@
         const t = getT();
         document.getElementById('status-text').textContent = t.readFailed;
         document.getElementById('meta-line').textContent = err.message;
+      }
+    }
+
+    async function triggerOpenNativeSetting(settingId, triggerBtn) {
+      const t = getT();
+      const guideT = t.nativeRingGuide || TEXTS['zh-CN']?.nativeRingGuide || {};
+      if (triggerBtn) triggerBtn.disabled = true;
+      try {
+        const convoId =
+          typeof activeConversationId === 'string' && activeConversationId.trim()
+            ? activeConversationId.trim()
+            : '';
+        const body = convoId ? { settingId, conversationId: convoId } : { settingId };
+        const res = await apiFetch('/api/open-native-setting', {
+          body: JSON.stringify(body),
+        });
+        const data = await res.json();
+        if (!res.ok || !data?.ok) {
+          showToast(guideT.unavailable || t.readFailed, 'err');
+          return false;
+        }
+        showToast(guideT.opened || 'Opened', 'ok');
+        return true;
+      } catch {
+        showToast(guideT.unavailable || t.readFailed, 'err');
+        return false;
+      } finally {
+        if (triggerBtn) triggerBtn.disabled = false;
       }
     }
 

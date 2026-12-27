@@ -157,7 +157,7 @@
         id: 'translation',
         iconKey: 'translation',
         titleKey: 'grpTranslation',
-        keys: ['language', 'translationDepth', 'pluginPageTranslate'],
+        keys: ['language', 'hostUiTranslation', 'translationDepth', 'pluginPageTranslate'],
       },
       {
         id: 'telemetry',
@@ -175,7 +175,10 @@
         id: 'labs',
         iconKey: 'labs',
         titleKey: 'grpLabs',
-        keys: ['sidebarExtensionsSection'],
+        keys: ['sidebarExtensionsSection', 'chatFontFamily', 'codeFontFamily'],
+        subgroups: [
+          { beforeKey: 'chatFontFamily', titleKey: 'subChatTypography' },
+        ],
       },
       {
         id: 'fineTune',
@@ -293,6 +296,7 @@
       updating: false,
     };
     let toastTimer = null;
+    let officialI18nAutoDisabledToastShown = false;
 
     function isRestartRequiredState() {
       return Boolean(upgradeState && (upgradeState.phase === 'restart_required' || upgradeState.restartRequired === true));

@@ -466,8 +466,8 @@ function createPolishHarness({
   };
 }
 
-test('effortDockPill defaults off, mounts docked effort pill when enabled, and restores inline badge when turned off', async () => {
-  assert.equal(cdp.DEFAULT_CONFIG.effortDockPill, false);
+test('effortDockPill defaults on, mounts docked effort pill when enabled, and restores inline badge when turned off', async () => {
+  assert.equal(cdp.DEFAULT_CONFIG.effortDockPill, true);
   const h = createPolishHarness();
   try {
     vm.runInNewContext(cdp.buildInjectExpression({
@@ -511,8 +511,8 @@ test('effortDockPill defaults off, mounts docked effort pill when enabled, and r
   }
 });
 
-test('orchestratorCompactIcon defaults off, toggles compact prefix and orbit icon attr cleanly', () => {
-  assert.equal(cdp.DEFAULT_CONFIG.orchestratorCompactIcon, false);
+test('orchestratorCompactIcon defaults on, toggles compact prefix and orbit icon attr cleanly', () => {
+  assert.equal(cdp.DEFAULT_CONFIG.orchestratorCompactIcon, true);
   const h = createPolishHarness({ orchestratorSelected: true });
   try {
     vm.runInNewContext(cdp.buildInjectExpression({

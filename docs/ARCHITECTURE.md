@@ -191,7 +191,7 @@ flowchart TD
 按 `cdp.RUNTIME_PARTS` 加载顺序：
 
 - `src/runtime/theme.js` — 主题调色板、可选系统明暗监听、宿主亮暗态同步与主题变量绑定。
-- `src/runtime/host-and-home.js` — 宿主顶栏/壳层适配、首页用量看板与字符波纹海挂载。
+- `src/runtime/host-and-home.js` — 宿主顶栏/壳层适配、首页用量看板与字符波纹海挂载。手动历史同步对超大本地对话与 `orphanLocal` 采用轻读（持久化 `usageReadLightOnly` + `rootCallKey`）→ 根键碰撞（含旧缓存有界轻读补键与旧子代理单次探测）→ 单次全量轨迹核验 `parentReferences` 拆分继承历史，并在全量回包空/退化时保留已知轻读用量。
 - `src/runtime/composer-hud.js` — 输入区上下文用量双环 HUD 与快捷操作胶囊。仅显式刷新时点击当前输入框的宿主指示器；统一承接原生 View Usage 被动读取、手动刷新与跨重启脱敏快照恢复（与 180 秒手动冷却解耦），切换账号或匿名会话时隔离并暂禁旧 `modelQuotaApi` 缓存、中止在途手动刷新，零自动配额 RPC。
 - `src/runtime/context-inspector.js` — 对话上下文检查器浮层与 `/compact` / `/btw` 交互协同；主轨迹与子代理摘要共享同版本分析结果并支持圆点独占队列读取取消。
 - `src/runtime/mascot-and-badges.js` — 像素挂件渲染、协作模式徽章与对话装饰。语义圆点按主会话、Side Question、Subagent 与侧栏子窗格独立挂载并共享单一 `rAF` 动画循环，排除左栏历史行，丢失本地 ID 时清空旧绑定降级文本并清理独占监听。轮次上下文热力条只使用 `usage-core.js` 从本轮同模型调用或关联步骤提取的 `turnDetails[].ctxMax`，子会话使用对应 Fiber 步骤的窗口与对齐的上下文口径；缺失时隐藏热力线并清除旧提示，不套用当前会话或父会话上限。

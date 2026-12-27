@@ -317,9 +317,376 @@ async function getLiveTasksCdpFallback(cdpClient = cdp) {
   return { ok: true, available: false, source: 'none', running: [], recent: [], checkedAt: new Date().toISOString() };
 }
 
+const OFFICIAL_HOST_LOCALE_CACHE_TTL_MS = 2000;
+let officialHostLocaleCache = { at: 0, value: '' };
+
+const DETECT_OFFICIAL_HOST_LOCALE_EXPR = `(() => {
+  try {
+    const api = window?.chrome?.i18n;
+    if (!api || typeof api.getUILanguage !== 'function' || typeof api.getMessage !== 'function') return '';
+    const raw = String(api.getUILanguage() || '').trim();
+    return raw && !/^en(?:[-_]|$)/i.test(raw) ? raw : '';
+  } catch {
+    return '';
+  }
+})()`;
+
+function normalizeDetectedOfficialLocale(raw) {
+  if (typeof raw !== 'string') return '';
+  const s = raw.trim();
+  if (!s || s.length > 32 || !/^[a-zA-Z]{2,3}(?:[-_][a-zA-Z0-9]{2,8})*$/.test(s)) return '';
+  if (/^en(?:[-_]|$)/i.test(s)) return '';
+  return s;
+}
+
+function clearOfficialHostLocaleCache() {
+  officialHostLocaleCache = { at: 0, value: '' };
+}
+
+async function detectOfficialHostLocaleViaCdp({
+  cdpClient = cdp,
+  pages = null,
+  timeoutMs = 800,
+  forceRefresh = false,
+} = {}) {
+  const useCache = cdpClient === cdp && !forceRefresh;
+  const now = Date.now();
+  if (useCache && officialHostLocaleCache.at > 0 && now - officialHostLocaleCache.at < OFFICIAL_HOST_LOCALE_CACHE_TTL_MS) {
+    return officialHostLocaleCache.value;
+  }
+
+  let targets = [];
+  if (Array.isArray(pages)) {
+    targets = pages.filter((p) => p?.webSocketDebuggerUrl && cdpClient.isAntigravityPageTarget(p));
+  } else {
+    const ports = cdpClient.readActivePorts();
+    for (const port of ports) {
+      try {
+        const list = await cdpClient.listPages(port);
+        const matched = list.filter((p) => p?.webSocketDebuggerUrl && cdpClient.isAntigravityPageTarget(p));
+        if (matched.length > 0) {
+          targets = matched;
+          break;
+        }
+      } catch {
+        // try next port
+      }
+    }
+  }
+
+  const isWorkbenchTarget = (p) => /^(?:vscode-)?file:/i.test(String(p?.url || '').trim());
+  targets.sort((a, b) => Number(isWorkbenchTarget(b)) - Number(isWorkbenchTarget(a)));
+
+  let detected = '';
+  const budgetMs = Math.max(50, Number(timeoutMs) || 800);
+  const deadline = Date.now() + budgetMs;
+  for (const p of targets) {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) break;
+    let sess = null;
+    let timer = null;
+    let timedOut = false;
+    try {
+      const connectPromise = Promise.resolve(cdpClient.CdpSession.connect(p.webSocketDebuggerUrl));
+      const work = connectPromise.then(async (s) => {
+        if (timedOut) {
+          try { s?.close?.(); } catch {}
+          return null;
+        }
+        sess = s;
+        return await s.evaluate(DETECT_OFFICIAL_HOST_LOCALE_EXPR, false);
+      });
+      const res = await Promise.race([
+        work,
+        new Promise((resolve) => {
+          timer = setTimeout(() => {
+            timedOut = true;
+            resolve(null);
+          }, remainingMs);
+          timer.unref?.();
+        }),
+      ]);
+      if (!timedOut && typeof res === 'string') {
+        const norm = normalizeDetectedOfficialLocale(res);
+        if (norm) {
+          detected = norm;
+          break;
+        }
+      }
+    } catch {
+      // try next target
+    } finally {
+      if (timer) clearTimeout(timer);
+      try { sess?.close?.(); } catch {}
+    }
+  }
+
+  if (useCache && targets.length > 0) {
+    officialHostLocaleCache = { at: Date.now(), value: detected };
+  }
+  return detected;
+}
+
+const NATIVE_SETTING_SPECS = Object.freeze({
+  contextUsageIndicatorEnabled: Object.freeze({
+    settingId: 'contextUsageIndicatorEnabled',
+    screen: 'Appearance',
+  }),
+  orchestratorExecutorModel: Object.freeze({
+    settingId: 'orchestratorExecutorModel',
+    screen: 'Models',
+  }),
+});
+
+const NATIVE_RING_CACHE_TTL_MS = 2000;
+let nativeRingProbeCache = { at: 0, value: null, valid: false };
+
+function resetNativeRingProbeCache() {
+  nativeRingProbeCache = { at: 0, value: null, valid: false };
+}
+
+function getNativeRingPagePriority(page) {
+  const url = String(page?.url || '').trim().toLowerCase();
+  if (url.startsWith('file:') || url.startsWith('vscode-file:')) return 0;
+  return 1;
+}
+
+const DETECT_NATIVE_CONTEXT_RING_EXPR = `(() => {
+  try {
+    const root = document.getElementById('root') || document.body?.firstElementChild;
+    const rk = root && Object.keys(root).find((k) => k.startsWith('__reactContainer$') || k.startsWith('__reactFiber$'));
+    if (!rk || !root[rk]) return null;
+    const queue = [root[rk]];
+    const seen = new Set();
+    let head = 0;
+    let storageVal = null;
+    while (head < queue.length && seen.size < 250) {
+      const f = queue[head++];
+      if (!f || seen.has(f)) continue;
+      seen.add(f);
+      const v = f.memoizedProps && f.memoizedProps.value;
+      if (v && typeof v === 'object') {
+        if (typeof v.getState === 'function') {
+          try {
+            const st = v.getState();
+            if (st && typeof st.getPrefValue === 'function') {
+              const pref = st.getPrefValue('contextUsageIndicatorEnabled');
+              if (typeof pref === 'boolean') return pref;
+            }
+          } catch {}
+        }
+        if (v.core && v.core.stateStore && v.core.stateStore.rootProvider && typeof v.core.stateStore.rootProvider.getState === 'function') {
+          try {
+            const us = v.core.stateStore.rootProvider.getState()?.userConfig?.userSettings;
+            if (us && typeof us.contextUsageIndicatorEnabled === 'boolean') return us.contextUsageIndicatorEnabled;
+          } catch {}
+        }
+        if (storageVal === null && v.core && v.core.storageService && typeof v.core.storageService.get === 'function') {
+          try {
+            const raw = v.core.storageService.get('contextUsageIndicatorEnabled');
+            if (raw === 'true' || raw === true) storageVal = true;
+            else if (raw === 'false' || raw === false) storageVal = false;
+          } catch {}
+        }
+      }
+      if (f.child) queue.push(f.child);
+      if (f.sibling) queue.push(f.sibling);
+    }
+    return storageVal;
+  } catch {
+    return null;
+  }
+})()`;
+
+async function detectNativeContextRingEnabledViaCdp({
+  cdpClient = cdp,
+  ports = null,
+  timeoutMs = 800,
+  now = () => Date.now(),
+} = {}) {
+  const ts = now();
+  if (nativeRingProbeCache.valid && ts - nativeRingProbeCache.at < NATIVE_RING_CACHE_TTL_MS) {
+    return nativeRingProbeCache.value;
+  }
+  const budgetMs = Math.max(100, Number(timeoutMs) || 800);
+  const deadline = now() + budgetMs;
+  const candidatePorts = Array.isArray(ports) && ports.length > 0 ? ports : cdpClient.readActivePorts();
+  const targets = [];
+  for (const port of candidatePorts) {
+    if (now() >= deadline) break;
+    let pages = [];
+    try {
+      pages = await cdpClient.listPages(port);
+    } catch {
+      continue;
+    }
+    for (const p of pages) {
+      if (!p?.webSocketDebuggerUrl || !cdpClient.isAntigravityPageTarget(p)) continue;
+      targets.push(p);
+    }
+  }
+  targets.sort((a, b) => getNativeRingPagePriority(a) - getNativeRingPagePriority(b));
+
+  let detected = null;
+  for (const p of targets) {
+    const remainingMs = deadline - now();
+    if (remainingMs <= 0) break;
+    let sess = null;
+    let timer = null;
+    try {
+      const evalPromise = (async () => {
+        sess = await cdpClient.CdpSession.connect(p.webSocketDebuggerUrl);
+        return await sess.evaluate(DETECT_NATIVE_CONTEXT_RING_EXPR, false);
+      })();
+      const timeoutPromise = new Promise((resolve) => {
+        timer = setTimeout(() => resolve('__timeout__'), remainingMs);
+        timer.unref?.();
+      });
+      const res = await Promise.race([evalPromise, timeoutPromise]);
+      if (res === '__timeout__') {
+        try { sess?.close(); } catch {}
+        evalPromise.catch(() => {});
+        break;
+      }
+      if (typeof res === 'boolean') {
+        detected = res;
+        break;
+      }
+    } catch {
+      // try next target
+    } finally {
+      if (timer) clearTimeout(timer);
+      try { sess?.close(); } catch {}
+    }
+  }
+
+  if (targets.length > 0 || detected !== null) {
+    nativeRingProbeCache = { at: now(), value: detected, valid: true };
+  }
+  return detected;
+}
+
+async function openNativeSettingInHost(data = {}, { cdpClient = cdp } = {}) {
+  const id = String(data?.settingId || '').trim();
+  const spec = Object.prototype.hasOwnProperty.call(NATIVE_SETTING_SPECS, id) ? NATIVE_SETTING_SPECS[id] : null;
+  if (!spec) {
+    return { ok: false, status: 'invalid_setting_id', error: 'invalid_setting_id' };
+  }
+  const reqConvoId = String(data?.conversationId || '').trim();
+  const candidates = await collectSortedCdpCandidates(cdpClient, reqConvoId);
+  if (!candidates.length) {
+    return { ok: false, status: 'cdp_unavailable' };
+  }
+  candidates.sort((a, b) => (b.urlMatch - a.urlMatch) || (getNativeRingPagePriority(a.page) - getNativeRingPagePriority(b.page)));
+  const passes = !reqConvoId && candidates.length > 1 ? [true, false] : [false];
+  let lastResult = { ok: false, status: 'cdp_unavailable' };
+  for (const requireFocus of passes) {
+    for (const { page: p } of candidates) {
+      let sess = null;
+      try {
+        sess = await cdpClient.CdpSession.connect(p.webSocketDebuggerUrl);
+        const expr = `(() => {
+          if (${requireFocus} && typeof document.hasFocus === 'function' && !document.hasFocus()) {
+            return { ok: false, status: 'not_focused' };
+          }
+          const settingId = ${JSON.stringify(spec.settingId)};
+          const fallbackScreen = ${JSON.stringify(spec.screen)};
+          const extract = (c) => {
+            if (!c || (typeof c !== 'object' && typeof c !== 'function')) return null;
+            try {
+              const sh = c.stepHandler;
+              if (sh && (typeof sh === 'object' || typeof sh === 'function') && typeof sh.openSetting === 'function') {
+                return { handler: sh, openSetting: sh.openSetting };
+              }
+            } catch {}
+            try {
+              if (typeof c.openSetting === 'function') return { handler: c, openSetting: c.openSetting };
+            } catch {}
+            return null;
+          };
+          let target = extract(window);
+          if (!target) {
+            const root = document.getElementById('root') || document.body;
+            const rk = root && Object.keys(root).find((k) => k.startsWith('__reactContainer$') || k.startsWith('__reactFiber$'));
+            if (rk && root[rk]) {
+              const seen = new Set();
+              const queue = [root[rk]];
+              let head = 0;
+              while (head < queue.length && seen.size < 8000) {
+                const f = queue[head++];
+                if (!f || seen.has(f)) continue;
+                seen.add(f);
+                const props = f.memoizedProps;
+                target = extract(props) || extract(props && props.value);
+                if (target) break;
+                let dep = f.dependencies && f.dependencies.firstContext;
+                let g = 0;
+                while (dep && g < 24) {
+                  target = extract(dep.memoizedValue) || extract(dep.context && dep.context._currentValue);
+                  if (target) break;
+                  dep = dep.next;
+                  g += 1;
+                }
+                if (target) break;
+                if (f.child) queue.push(f.child);
+                if (f.sibling) queue.push(f.sibling);
+              }
+            }
+          }
+          if (target) {
+            try {
+              const ret = target.openSetting.call(target.handler, { settingId });
+              if (ret && typeof ret.catch === 'function') ret.catch(() => {});
+              return { ok: true, method: 'stepHandler', settingId };
+            } catch {}
+          }
+          try {
+            const href = String(window.location?.href || '').trim();
+            if (href) {
+              const parsed = new URL(href);
+              const proto = String(parsed.protocol || '').toLowerCase();
+              if (proto === 'http:' || proto === 'https:' || proto === 'file:' || proto === 'vscode-file:') {
+                parsed.searchParams.set('settingsOpen', 'true');
+                parsed.searchParams.set('settingsScreen', fallbackScreen);
+                parsed.searchParams.set('settingsSection', settingId);
+                if (typeof window.history?.pushState === 'function') {
+                  window.history.pushState(null, '', parsed.toString());
+                  if (typeof window.dispatchEvent === 'function' && typeof PopStateEvent === 'function') {
+                    window.dispatchEvent(new PopStateEvent('popstate'));
+                  }
+                  return { ok: true, method: 'url', settingId };
+                }
+              }
+            }
+          } catch {}
+          return { ok: false, status: 'open_setting_unavailable' };
+        })()`;
+        const res = await sess.evaluate(expr, false);
+        if (res && res.ok) {
+          resetNativeRingProbeCache();
+          return res;
+        }
+        if (res && res.status !== 'not_focused') lastResult = res;
+      } catch {
+        // try next window
+      } finally {
+        sess?.close();
+      }
+    }
+  }
+  return lastResult;
+}
+
 export {
   SIDE_QUESTIONS_CACHE_TTL_MS,
+  NATIVE_SETTING_SPECS,
   invalidateSideQuestionsCache,
+  normalizeDetectedOfficialLocale,
+  clearOfficialHostLocaleCache,
+  detectOfficialHostLocaleViaCdp,
+  resetNativeRingProbeCache,
+  detectNativeContextRingEnabledViaCdp,
+  openNativeSettingInHost,
   openUsageMonitorPaneInHost,
   showScriptOutputInHostChat,
   queryHostSideQuestions,

@@ -505,6 +505,15 @@ test('Sidecar settings UI has 5-locale entries, updated groups, flat sub-rows, a
   for (const lang of ['zh-CN', 'zh-TW', 'yue', 'en', 'ja']) {
     const items = api.TEXTS[lang]?.items;
     assert.ok(items?.quotaAutoRetry?.[0] && items?.quotaAutoRetry?.[1], `${lang} must define quotaAutoRetry`);
+    assert.ok(items?.hostUiTranslation?.[0] && items?.hostUiTranslation?.[1], `${lang} must define hostUiTranslation`);
+    assert.equal(items.hostUiTranslation.length, 2, `${lang} hostUiTranslation must render as a toggle switch (2-tuple)`);
+    assert.ok(
+      typeof api.TEXTS[lang]?.officialI18nAutoDisabledToast === 'function' &&
+        typeof api.TEXTS[lang]?.hostUiTranslationNotice?.autoDisabled === 'function' &&
+        typeof api.TEXTS[lang]?.hostUiTranslationNotice?.offWithOfficial === 'function' &&
+        typeof api.TEXTS[lang]?.hostUiTranslationNotice?.onStillYielding === 'function',
+      `${lang} must define hostUiTranslationNotice and officialI18nAutoDisabledToast`
+    );
     assert.ok(items?.compactEnhance?.[0] && items?.compactEnhance?.[1], `${lang} must define compactEnhance`);
     assert.deepEqual(Array.from(items.smartRenameAutoMode[2], ([value]) => value), ['off', 'turn1', 'turn2']);
     assert.deepEqual(Array.from(items.smartRenamePreset[2], ([value]) => value), ['verb', 'topic', 'concise_en', 'custom']);
@@ -606,7 +615,7 @@ test('Sidecar settings UI has 5-locale entries, updated groups, flat sub-rows, a
     'thoughtAutoTranslate',
     'thoughtAutoExpand',
   ]);
-  assert.deepEqual(byId.labs, ['sidebarExtensionsSection']);
+  assert.deepEqual(byId.labs, ['sidebarExtensionsSection', 'chatFontFamily', 'codeFontFamily']);
   assert.equal(api.SUB_ROW_KEYS.size, 0, 'all dependent rows use flat full-width Claude style');
   assert.equal(api.isRowDimmed('compactPreset', { compactEnhance: false }), true);
   assert.equal(api.isRowDimmed('compactPreset', { compactEnhance: true }), false);
@@ -619,11 +628,18 @@ test('Sidecar settings UI has 5-locale entries, updated groups, flat sub-rows, a
   for (const [key, parent, off, on] of [
     ['sidebarGlassOpacity', 'glassEffect', false, true],
     ['placeholderStyle', 'composerRestyle', false, true], ['homeRipple', 'homeLayout', 'off', 'studio'],
+    ['hostUiTranslation', 'language', 'en', 'zh-CN'],
     ['pluginPageTranslate', 'language', 'en', 'ja'],
   ]) {
     assert.equal(api.isRowDimmed(key, { [parent]: off }), true);
     assert.equal(api.isRowDimmed(key, { [parent]: on }), false);
   }
+  assert.equal(api.isRowCollapsedByParent('hostUiTranslation', { language: 'en' }), true);
+  assert.equal(api.isRowCollapsedByParent('hostUiTranslation', { language: 'zh-CN' }), false);
+  assert.equal(api.isRowCollapsedByParent('translationDepth', { language: 'zh-CN', hostUiTranslation: false }), true);
+  assert.equal(api.isRowCollapsedByParent('translationDepth', { language: 'zh-CN', hostUiTranslation: true }), false);
+  assert.equal(api.isRowCollapsedByParent('pluginPageTranslate', { language: 'zh-CN', hostUiTranslation: false }), false, 'pluginPageTranslate remains visible when hostUiTranslation is off');
+  assert.equal(api.ATTACHED_SUB_KEYS.has('hostUiTranslation'), false, 'hostUiTranslation renders as a flat standard row');
   for (const subKey of [
     'sidebarGlassOpacity', 'effortDockPill', 'orchestratorCompactIcon', 'compactPreset',
     'ringMode', 'nativeContextRing', 'hudTopBarMode', 'hudTopBarQuota', 'thoughtAutoExpand',
@@ -723,11 +739,11 @@ test('Sidecar settings UI has 5-locale entries, updated groups, flat sub-rows, a
     'all 4 enabled context menus count as 1 composite item',
   );
   assert.equal(api.getGroupBadgeInfo('thought', ALL_OFF_CONFIG, t, false).text, '0/2 on');
-  assert.equal(api.getGroupBadgeInfo('labs', ALL_OFF_CONFIG, t, false).text, '1');
+  assert.equal(api.getGroupBadgeInfo('labs', ALL_OFF_CONFIG, t, false).text, '3');
   for (const lang of ['zh-CN', 'zh-TW', 'yue', 'en', 'ja']) {
     const loc = api.TEXTS[lang];
     assert.ok(loc.grpThought, `${lang} must define grpThought`);
-    for (const sk of ['subSurfaceSkin', 'subModelWidgets', 'subReadingClarity', 'subWorkflowTools']) {
+    for (const sk of ['subSurfaceSkin', 'subModelWidgets', 'subChatTypography', 'subReadingClarity', 'subWorkflowTools']) {
       assert.ok(loc[sk], `${lang} must define ${sk}`);
     }
   }
@@ -834,13 +850,16 @@ test('all-switches-off runtime leaves zero quota retry widget, zero compact hint
 
 test('compact chat styles affect scoped spacing without overriding list or code flow', () => {
   const rules = [...STYLE_CSS.matchAll(/(html\[data-ag-cs-style\]\[data-ag-cs-compact-chat="1"\][^{]+)\{([^}]+)\}/g)];
-  assert.ok(rules.length >= 4);
+  assert.ok(rules.length >= 5);
   for (const [, selector, body] of rules) {
     assert.match(selector, /\[data-testid="conversation-view"\]/);
     assert.doesNotMatch(selector, /(?:>|\s)(?:li|ol|ul|pre|code)(?:[\s:>,]|$)/);
     assert.doesNotMatch(body, /position:|transform:|display:|list-style:|overflow:/);
   }
-  assert.ok(rules.some(([, selector, body]) => selector.includes('user-input-step') && /padding-block: 0\.15rem/.test(body)));
+  assert.ok(rules.some(([, selector, body]) => selector.includes('user-input-step') && /padding-block:\s*0\.3rem 0\.1rem/.test(body)));
+  assert.ok(rules.some(([, selector, body]) => selector.includes('md-divider-spacing') && !selector.includes('> p') && /row-gap:\s*0\.25rem/.test(body)));
+  assert.equal(rules.some(([, selector, body]) => selector.includes('> p') && /margin-block/.test(body)), false, 'must not add > p margin-block on flex md-divider-spacing');
+  assert.ok(rules.some(([, selector]) => selector.includes('[data-step-rows="true"].gap-3')), 'step-rows rule must only tighten .gap-3 without inflating gap-0.5');
 });
 
 test('style.css has zero unguarded host visual rules active when all switches are OFF', () => {
@@ -853,7 +872,7 @@ test('style.css has zero unguarded host visual rules active when all switches ar
     if (/data-ag-cs-palette\$=["']?-dark/.test(sel)) return true;
     if (/:not\(\[data-ag-cs-palette=["']?host["']?\]\)/.test(sel)) return true;
     // Active only when a specific feature switch is ON
-    if (/data-ag-cs-(glass|composer|sidebar|sidebar-compact|effort-accent|smooth-caret|periodic|gemini-loader|working-dots|home-ripple|rim|wf-summary|fork|fx-glass|fx-glow|fx-media|fx-scrollbar|fx-terminal|fx-voice)=["']?on/.test(sel)) return true;
+    if (/data-ag-cs-(glass|composer|sidebar|sidebar-compact|effort-accent|smooth-caret|periodic|gemini-loader|working-dots|home-ripple|rim|wf-summary|fork|chat-font|code-font|fx-glass|fx-glow|fx-media|fx-scrollbar|fx-terminal|fx-voice)=["']?on/.test(sel)) return true;
     if (/data-ag-cs-compact-chat=["']?1/.test(sel)) return true;
     if (/data-ag-cs-step-timeline=["']?(guide|card)/.test(sel)) return true;
     if (/data-ag-cs-native-ctx-ring=["']?hide/.test(sel)) return true;
@@ -1062,13 +1081,17 @@ test('an upgraded renderer with a dormant local profile stays asleep until expli
   }
 
   // 4. Explicit single-key edit BEFORE migration still wakes the runtime instead of being swallowed
-  for (const key of ['sidebarPolish', 'windowUnreadBadge']) {
+  for (const key of ['sidebarPolish', 'windowUnreadBadge', 'compactChatLayout', 'sidebarEmptyCollapse']) {
     const dom = createDomSandbox();
     const legacyBase = {
       ...cdp.DEFAULT_CONFIG,
       sidebarPolish: false,
       windowUnreadBadge: false,
       hudPolish: false,
+      compactChatLayout: false,
+      sidebarEmptyCollapse: false,
+      effortDockPill: false,
+      orchestratorCompactIcon: false,
     };
     dom.window.localStorage.setItem('agClaudeStyle.settings.v1', JSON.stringify(ALL_OFF_CONFIG));
     dom.window.localStorage.setItem('agClaudeStyle.lastFileConfig.v1', JSON.stringify(legacyBase));
@@ -1078,6 +1101,66 @@ test('an upgraded renderer with a dormant local profile stays asleep until expli
       assert.ok(dom.observerConstructions() > 0, `explicit pre-migration ${key}=true must wake runtime`);
       const savedAfter = JSON.parse(dom.window.localStorage.getItem('agClaudeStyle.settings.v1') || '{}');
       assert.equal(savedAfter[key], true, `explicit pre-migration ${key}=true persists in local settings`);
+    } finally { dom.window.__agClaudeStudio?.destroy(); }
+  }
+
+  // 5. V2 default-flip bundle (compactChatLayout, sidebarEmptyCollapse, effortDockPill, orchestratorCompactIcon) stays dormant
+  {
+    const dom = createDomSandbox();
+    const legacyBaseV2 = {
+      ...cdp.DEFAULT_CONFIG,
+      compactChatLayout: false,
+      sidebarEmptyCollapse: false,
+      effortDockPill: false,
+      orchestratorCompactIcon: false,
+      hudTopBarMode: 'remaining',
+      sidebarGlassOpacity: 100,
+    };
+    dom.window.localStorage.setItem('agClaudeStyle.settings.v1', JSON.stringify(ALL_OFF_CONFIG));
+    dom.window.localStorage.setItem('agClaudeStyle.lastFileConfig.v1', JSON.stringify(legacyBaseV2));
+    dom.window.localStorage.setItem('agClaudeStyle.defaultFlipDormantV1', '1');
+    try {
+      vm.runInNewContext(cdp.buildInjectExpression(cdp.DEFAULT_CONFIG), dom.sandbox);
+      assert.equal(dom.observerConstructions(), 0, 'V2 false -> true default flip must not wake dormant local profile');
+      const savedAfter = JSON.parse(dom.window.localStorage.getItem('agClaudeStyle.settings.v1') || '{}');
+      assert.equal(savedAfter.compactChatLayout, false);
+      assert.equal(savedAfter.sidebarEmptyCollapse, false);
+      dom.window.__agClaudeStudio.refreshConfig({ compactChatLayout: false });
+      dom.window.__agClaudeStudio.refreshConfig({ compactChatLayout: true });
+      assert.ok(dom.observerConstructions() > 0, 'explicit compactChatLayout=true after V2 migration wakes runtime');
+    } finally { dom.window.__agClaudeStudio?.destroy(); }
+  }
+
+  // 6. Partial config.json & v2.5.x direct upgrades stay dormant without waking runtime
+  for (const [label, prevBase, nextBase] of [
+    [
+      'passive child already true before V2 upgrade',
+      { ...cdp.DEFAULT_CONFIG, compactChatLayout: false, sidebarEmptyCollapse: false, effortDockPill: true, orchestratorCompactIcon: false, hudTopBarMode: 'remaining', sidebarGlassOpacity: 100 },
+      cdp.DEFAULT_CONFIG,
+    ],
+    [
+      'one active key explicitly pinned false in partial config.json',
+      { ...cdp.DEFAULT_CONFIG, compactChatLayout: false, sidebarEmptyCollapse: false, effortDockPill: false, orchestratorCompactIcon: false, hudTopBarMode: 'remaining', sidebarGlassOpacity: 100 },
+      { ...cdp.DEFAULT_CONFIG, compactChatLayout: false },
+    ],
+    [
+      'v2.5.x direct upgrade where companion keys were undefined',
+      (() => {
+        const b = { ...cdp.DEFAULT_CONFIG, sidebarPolish: false, windowUnreadBadge: false, compactChatLayout: false, sidebarEmptyCollapse: false, hudTopBarMode: 'remaining', sidebarGlassOpacity: 100 };
+        delete b.hudPolish;
+        delete b.effortDockPill;
+        delete b.orchestratorCompactIcon;
+        return b;
+      })(),
+      cdp.DEFAULT_CONFIG,
+    ],
+  ]) {
+    const dom = createDomSandbox();
+    dom.window.localStorage.setItem('agClaudeStyle.settings.v1', JSON.stringify(ALL_OFF_CONFIG));
+    dom.window.localStorage.setItem('agClaudeStyle.lastFileConfig.v1', JSON.stringify(prevBase));
+    try {
+      vm.runInNewContext(cdp.buildInjectExpression(nextBase), dom.sandbox);
+      assert.equal(dom.observerConstructions(), 0, `${label} must stay dormant`);
     } finally { dom.window.__agClaudeStudio?.destroy(); }
   }
 });
@@ -1090,22 +1173,36 @@ test('dormancy classification accounts for every default and config validator', 
     'paletteFollowSystem', 'sidebarGlassOpacity', 'homeRipple', 'placeholderStyle', 'effortDockPill', 'effortAccent',
     'inlineStats', 'footerLayout', 'cacheTtlHint', 'ringMode', 'quotaCycleMode', 'quotaRingStyle', 'nativeContextRing', 'ringOrder', 'turnBadges', 'turnBadgeHeatBar', 'turnBadgeHeatMode', 'hudTopBar', 'hudTopBarMode', 'hudTopBarQuota', 'hudTopBarQuotaLabel', 'hudBottomBar', 'hudRimProgress', 'hudPolish',
     'orchestratorCompactIcon', 'compactPill', 'compactPreset', 'compactCustomText',
-    'pluginPageTranslate', 'translationDepth', 'i18nIgnoreSelectors', 'pinnedToolbarPlugins', 'receivePrerelease',
+    'pluginPageTranslate', 'hostUiTranslation', 'translationDepth', 'i18nIgnoreSelectors', 'pinnedToolbarPlugins', 'receivePrerelease',
     'thoughtAutoTranslate', 'thoughtAutoExpand'];
   assert.equal(cdp.sanitizeConfig({ sidebarExtensionsSection: true }).sidebarExtensionsSection, true, 'unlocked Labs Chat toggle preserves true');
   for (const key of new Set([...Object.keys(cdp.DEFAULT_CONFIG), ...Object.keys(cdp.CONFIG_VALIDATORS)])) {
-    const val = key === 'nativeContextRing' ? 'hide' : typeof cdp.DEFAULT_CONFIG[key] === 'boolean' ? true : cdp.DEFAULT_CONFIG[key];
+    const val =
+      key === 'nativeContextRing'
+        ? 'hide'
+        : key === 'chatFontFamily' || key === 'codeFontFamily'
+        ? 'Maple Mono NF CN'
+        : typeof cdp.DEFAULT_CONFIG[key] === 'boolean'
+        ? true
+        : cdp.DEFAULT_CONFIG[key];
     assert.equal(disabled({ ...ALL_OFF_CONFIG, [key]: val }), passive.includes(key), key);
   }
+  assert.equal(disabled({ ...ALL_OFF_CONFIG, chatFontFamily: '', codeFontFamily: '' }), true, 'empty custom font fields stay dormant');
+  assert.equal(disabled({ ...ALL_OFF_CONFIG, hostUiTranslation: true }), true, 'hostUiTranslation=true stays dormant when language is en');
+  assert.equal(disabled({ ...ALL_OFF_CONFIG, hostUiTranslation: false }), true, 'hostUiTranslation=false stays dormant when language is en');
+  assert.equal(cdp.isAllFeaturesDisabled({ ...ALL_OFF_CONFIG, hostUiTranslation: true }), true, 'cdp dormancy parity for hostUiTranslation=true');
+  assert.equal(cdp.isAllFeaturesDisabled({ ...ALL_OFF_CONFIG, hostUiTranslation: false }), true, 'cdp dormancy parity for hostUiTranslation=false');
   assert.equal(disabled({ ...ALL_OFF_CONFIG, translationDepth: 'keep-terms' }), true, 'term overlay has no independent lifecycle');
-  const { sidebarPolish, sidebarEmptyCollapse, sidebarExtensionsSection, windowUnreadBadge, ...previousConfig } = ALL_OFF_CONFIG;
+  const { sidebarPolish, sidebarEmptyCollapse, sidebarExtensionsSection, windowUnreadBadge, compactChatLayout, ...previousConfig } = ALL_OFF_CONFIG;
   delete previousConfig.smartRenameMenu;
   const upgrade = cdp.upgradePersistedConfig(previousConfig);
   assert.equal(upgrade.migrated, true);
   assert.equal(upgrade.config.smartRenameMenu, false);
   assert.equal(upgrade.config.sidebarPolish, false);
   assert.equal(upgrade.config.windowUnreadBadge, false);
-  assert.equal(disabled(upgrade.config), true, 'dormant profile omitting both newly default-on keys stays dormant after upgrade');
+  assert.equal(upgrade.config.compactChatLayout, false);
+  assert.equal(upgrade.config.sidebarEmptyCollapse, false);
+  assert.equal(disabled(upgrade.config), true, 'dormant profile omitting newly default-on keys stays dormant after upgrade');
   assert.equal(cdp.upgradePersistedConfig(upgrade.config).migrated, false);
   assert.equal(cdp.sanitizeConfig({ ...previousConfig, glassEffect: true }).smartRenameMenu, true);
   assert.equal(cdp.sanitizeConfig({ ...previousConfig, glassEffect: true }).sidebarPolish, true);

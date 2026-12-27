@@ -9,7 +9,7 @@ const usageCore = require('./usage-core.js');
 
 const STYLE_ID = 'ag-claude-studio-css';
 const LEGACY_STYLE_ID = 'ag-claude-style-css';
-const PLUGIN_VERSION = '2.8.0';
+const PLUGIN_VERSION = '2.8.1';
 const SETTING_BINDING = '__agClaudeStudioSetting';
 const STARTUP_GRACE_SECONDS = 90;
 const IS_MAC = process.platform === 'darwin';
@@ -143,11 +143,14 @@ const CURRENT_CONFIG_SCHEMA_VERSION = 3;
 const DEFAULT_CONFIG = {
   configSchemaVersion: CURRENT_CONFIG_SCHEMA_VERSION,
   language: 'zh-CN',
+  hostUiTranslation: true,
   translationDepth: 'full',
   palette: 'claude',
   paletteFollowSystem: false,
   glassEffect: true,
-  sidebarGlassOpacity: 100,
+  sidebarGlassOpacity: 0,
+  chatFontFamily: '',
+  codeFontFamily: '',
   homeLayout: 'studio',
   homeRipple: true,
   composerRestyle: true,
@@ -170,20 +173,20 @@ const DEFAULT_CONFIG = {
   turnBadgeHeatBar: false,
   turnBadgeHeatMode: 'default',
   hudTopBar: true,
-  hudTopBarMode: 'remaining',
+  hudTopBarMode: 'used',
   hudTopBarQuota: true,
   hudTopBarQuotaLabel: 'window',
   hudBottomBar: false,
   hudRimProgress: false,
   hudPolish: true,
   effortSliderStyle: 'chatgpt',
-  effortDockPill: false,
+  effortDockPill: true,
   effortAccent: true,
   smoothCaret: true,
   sidebarRestyle: true,
   sidebarCompact: true,
   sidebarPolish: true,
-  sidebarEmptyCollapse: false,
+  sidebarEmptyCollapse: true,
   sidebarExtensionsSection: false,
   placeholderStyle: 'studio',
   compactEnhance: true,
@@ -192,14 +195,14 @@ const DEFAULT_CONFIG = {
   compactCustomText: '',
   periodicSelector: true,
   orchestratorSwitch: true,
-  orchestratorCompactIcon: false,
+  orchestratorCompactIcon: true,
   pluginPageTranslate: true,
   fileLinkContextMenu: true,
   imageContextMenu: true,
   pluginCardContextMenu: true,
   fileTreeContextMenu: true,
   smartRenameMenu: true,
-  compactChatLayout: false,
+  compactChatLayout: true,
   windowUnreadBadge: true,
   conversationFork: true,
   thoughtTranslate: true,
@@ -219,6 +222,7 @@ const DEFAULT_CONFIG = {
 // Shared declarative schema consumed by inject.js and installer build manifests.
 const CONFIG_VALIDATORS = {
   language: ['zh-CN', 'zh-TW', 'yue', 'en', 'ja'],
+  hostUiTranslation: 'boolean',
   translationDepth: ['full', 'keep-terms'],
   palette: ['obsidian', 'obsidian-dark', 'claude', 'claude-dark', 'host'],
   paletteFollowSystem: 'boolean',
@@ -310,6 +314,88 @@ function sanitizeSelectorList(raw) {
 }
 
 const PINNED_TOOLBAR_SIDECAR_RE = /^[a-zA-Z0-9._-]+\/[a-zA-Z0-9._/-]+$/;
+const FONT_FAMILY_MAX_LENGTH = 120;
+const FONT_FAMILY_MAX_SEGMENTS = 5;
+const CSS_GENERIC_FONT_FAMILIES = new Set([
+  'serif',
+  'sans-serif',
+  'monospace',
+  'cursive',
+  'fantasy',
+  'system-ui',
+  'ui-serif',
+  'ui-sans-serif',
+  'ui-monospace',
+  'ui-rounded',
+  'math',
+  'emoji',
+  'fangsong',
+]);
+const CSS_DISALLOWED_FONT_KEYWORDS = new Set([
+  'inherit',
+  'initial',
+  'unset',
+  'revert',
+  'revert-layer',
+  'default',
+  'none',
+  'normal',
+]);
+const FONT_FAMILY_SEGMENT_RE = /^[\p{L}\p{M}0-9 ._+-]+$/u;
+const FONT_FAMILY_HAS_ALNUM_RE = /[\p{L}0-9]/u;
+
+function parseFontFamilySegments(raw) {
+  if (typeof raw !== 'string') return null;
+  if (raw === '') return [];
+  if (/[\x00-\x1f\x7f]/.test(raw)) return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > FONT_FAMILY_MAX_LENGTH) return null;
+  const parts = trimmed.split(',');
+  if (parts.length > FONT_FAMILY_MAX_SEGMENTS) return null;
+  const out = [];
+  for (const part of parts) {
+    let seg = part.trim();
+    if (
+      seg.length >= 2 &&
+      ((seg[0] === '"' && seg[seg.length - 1] === '"') ||
+        (seg[0] === "'" && seg[seg.length - 1] === "'"))
+    ) {
+      seg = seg.slice(1, -1).trim();
+    }
+    seg = seg.replace(/ {2,}/g, ' ');
+    if (
+      !seg ||
+      !FONT_FAMILY_SEGMENT_RE.test(seg) ||
+      !FONT_FAMILY_HAS_ALNUM_RE.test(seg) ||
+      CSS_DISALLOWED_FONT_KEYWORDS.has(seg.toLowerCase())
+    ) {
+      return null;
+    }
+    out.push(seg);
+  }
+  return out;
+}
+
+function isValidFontFamily(raw) {
+  const segs = parseFontFamilySegments(raw);
+  return Array.isArray(segs);
+}
+
+function sanitizeFontFamily(raw) {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  const segs = parseFontFamilySegments(trimmed);
+  return Array.isArray(segs) && segs.length > 0 ? segs.join(', ') : '';
+}
+
+function formatFontFamilyCss(raw) {
+  const segs = parseFontFamilySegments(typeof raw === 'string' ? raw.trim() : '');
+  if (!Array.isArray(segs) || segs.length === 0) return '';
+  return segs
+    .map((seg) => (CSS_GENERIC_FONT_FAMILIES.has(seg.toLowerCase()) ? seg.toLowerCase() : `"${seg}"`))
+    .join(', ');
+}
 
 function isValidPinnedToolbarSidecarId(raw) {
   const s = typeof raw === 'string' ? raw.trim().replace(/\/+$/, '') : '';
@@ -349,6 +435,9 @@ function validateConfigSetting(key, value) {
   if (key === 'compactCustomText') {
     return typeof value === 'string' && value.length <= 600 && !/\0/.test(value);
   }
+  if (key === 'chatFontFamily' || key === 'codeFontFamily') {
+    return isValidFontFamily(value);
+  }
   if (!Object.prototype.hasOwnProperty.call(CONFIG_VALIDATORS, key)) return false;
   const rule = CONFIG_VALIDATORS[key];
   if (rule === 'boolean') return typeof value === 'boolean';
@@ -375,12 +464,13 @@ function writeFileAtomic(filePath, content) {
 // in an already-running Sidecar process (whose require.cache still holds an older ui-runtime.js)
 // never throws a TypeError during config sanitization.
 function isAllFeaturesDisabled(cfg) {
-  // Child settings (ripple, placeholder, page translation, translation depth, effort accent, HUD children under
+  // Child settings (ripple, placeholder, page translation, host UI translation gate, translation depth, effort accent, HUD children under
   // usageStatsEnabled, compact preset/text and pinned IDs) have no independent renderer lifecycle when their parent
   // toggle is off. Schema/launcher/channel/polling settings alone likewise need no renderer hooks.
   return cfg.language === 'en' && cfg.palette === 'host' && cfg.homeLayout === 'off' &&
     cfg.stepTimelineStyle === 'off' && cfg.mascot === 'off' && cfg.logoInk === 'host' &&
     cfg.pinRightPane === 'off' && cfg.effortSliderStyle === 'off' &&
+    !sanitizeFontFamily(cfg.chatFontFamily) && !sanitizeFontFamily(cfg.codeFontFamily) &&
     cfg.compactChatLayout !== true && cfg.windowUnreadBadge !== true &&
     cfg.sidebarPolish !== true && cfg.sidebarEmptyCollapse !== true &&
     cfg.sidebarExtensionsSection !== true && cfg.smartRenameMenu !== true &&
@@ -468,6 +558,8 @@ function sanitizeConfig(raw) {
   }
   out.compactCustomText =
     typeof out.compactCustomText === 'string' ? out.compactCustomText.replace(/\0/g, '').slice(0, 600) : '';
+  out.chatFontFamily = sanitizeFontFamily(out.chatFontFamily);
+  out.codeFontFamily = sanitizeFontFamily(out.codeFontFamily);
   out.configSchemaVersion =
     Number.isInteger(out.configSchemaVersion) && out.configSchemaVersion >= 1
       ? out.configSchemaVersion
@@ -477,6 +569,8 @@ function sanitizeConfig(raw) {
   if (raw.workingDots === undefined) dormantDefaults.workingDots = false;
   if (raw.sidebarPolish === undefined) dormantDefaults.sidebarPolish = false;
   if (raw.windowUnreadBadge === undefined) dormantDefaults.windowUnreadBadge = false;
+  if (raw.compactChatLayout === undefined) dormantDefaults.compactChatLayout = false;
+  if (raw.sidebarEmptyCollapse === undefined) dormantDefaults.sidebarEmptyCollapse = false;
   if (Object.keys(dormantDefaults).length > 0 && isAllFeaturesDisabled({ ...out, ...dormantDefaults })) {
     Object.assign(out, dormantDefaults);
   }
@@ -539,6 +633,8 @@ function upgradePersistedConfig(raw) {
     (raw?.workingDots === undefined && config.workingDots === false) ||
     (raw?.sidebarPolish === undefined && config.sidebarPolish === false) ||
     (raw?.windowUnreadBadge === undefined && config.windowUnreadBadge === false) ||
+    (raw?.compactChatLayout === undefined && config.compactChatLayout === false) ||
+    (raw?.sidebarEmptyCollapse === undefined && config.sidebarEmptyCollapse === false) ||
     (raw?.turnBadgeHeatBar === undefined && config.turnBadgeHeatBar === true);
   if (prevSchema < 2) {
     // Schema v2: independent 3-column Claude Studio dock no longer blocks browser/files/terminal,
@@ -824,7 +920,9 @@ function updateConfigSetting(key, value, configPath = CONFIG_FILE) {
   if (isFutureConfigSchema(raw)) return false;
   backupCorruptConfig(configPath);
   const unknownExtras = extractUnknownConfigKeys(raw, { excludeLegacy: true });
-  const next = { ...unknownExtras, ...readConfig(configPath), [key]: value };
+  const storedValue =
+    key === 'chatFontFamily' || key === 'codeFontFamily' ? sanitizeFontFamily(value) : value;
+  const next = { ...unknownExtras, ...readConfig(configPath), [key]: storedValue };
   writeFileAtomic(configPath, JSON.stringify(next, null, 2) + '\n');
   return true;
 }
@@ -1495,6 +1593,12 @@ function sanitizeUsageCacheRecord(raw, fallbackId = '') {
     out.ownDays = sanitizeUsageDays(raw.ownDays);
     out.ownCalls = Math.floor(nonNegNum(raw.ownCalls));
   }
+  if (raw.usageReadLightOnly === true && !out.ownDays) out.usageReadLightOnly = true;
+  const rootCallKeyRaw = typeof raw.rootCallKey === 'string' ? raw.rootCallKey.trim() : '';
+  if (rootCallKeyRaw && rootCallKeyRaw.length <= 160 && !/\s/.test(rootCallKeyRaw)) {
+    out.rootCallKey = rootCallKeyRaw;
+  }
+  if (raw.rootKeyChecked === true && !out.rootCallKey) out.rootKeyChecked = true;
   return out;
 }
 
@@ -3663,6 +3767,10 @@ module.exports = {
   I18N_COMPAT_FILE,
   REMOTE_I18N_COMPAT_URL,
   sanitizeSelectorList,
+  FONT_FAMILY_MAX_LENGTH,
+  isValidFontFamily,
+  sanitizeFontFamily,
+  formatFontFamilyCss,
   readI18nCompatData,
   readPeriodicOverride,
   resolveExtraI18nOptOutSelectors,

@@ -11,6 +11,7 @@
   const STORAGE_SETTINGS_KEY = 'agClaudeStyle.settings.v1';
   const STORAGE_FILE_CFG_KEY = 'agClaudeStyle.lastFileConfig.v1';
   const STORAGE_DEFAULT_FLIP_KEY = 'agClaudeStyle.defaultFlipDormantV1';
+  const STORAGE_DEFAULT_FLIP_V2_KEY = 'agClaudeStyle.defaultFlipDormantV2';
   const TOOLBAR_PLUGIN_ICONS_KEY = 'agCsToolbarPluginIconsV1';
   const TOOLBAR_SIDECAR_ID_RE = /^[a-zA-Z0-9._-]+\/[a-zA-Z0-9._/-]+$/;
   const NON_LOCAL_SETTINGS = new Set([
@@ -156,6 +157,7 @@
         }
       } catch {}
       const defaultFlipMigrated = localStorage.getItem(STORAGE_DEFAULT_FLIP_KEY) === '1';
+      const defaultFlipV2Migrated = localStorage.getItem(STORAGE_DEFAULT_FLIP_V2_KEY) === '1';
       if (prevBaseJson && prevBaseJson !== baseJson) {
         // 3-way diff merge: only keys modified externally in config.json override saved UI state.
         let prevBase = {};
@@ -175,18 +177,32 @@
           return false;
         };
         const merged = { ...saved };
-        // Added defaults or the one-shot 3-key false -> true default-flip bundle must not wake a dormant local profile,
+        // Added defaults or one-shot multi-key false -> true default-flip bundles must not wake a dormant local profile,
         // while an explicit single-key edit before migration still wakes the runtime via normal 3-way merge.
-        const added = ['smartRenameMenu', 'workingDots', 'sidebarPolish', 'windowUnreadBadge'].filter(
+        const added = ['smartRenameMenu', 'workingDots', 'sidebarPolish', 'windowUnreadBadge', 'compactChatLayout', 'sidebarEmptyCollapse'].filter(
           key => prevBase[key] === undefined && saved[key] !== true && cleanBase[key] === true
         );
         const isDefaultFlipBundle = !defaultFlipMigrated
-          && ['sidebarPolish', 'windowUnreadBadge', 'hudPolish'].every(
+          && ['sidebarPolish', 'windowUnreadBadge'].every(
             key => prevBase[key] === false && cleanBase[key] === true
-          );
-        const flipped = isDefaultFlipBundle
-          ? ['sidebarPolish', 'windowUnreadBadge'].filter(key => saved[key] !== true)
+          )
+          && (prevBase.hudPolish === false || prevBase.hudPolish === undefined)
+          && cleanBase.hudPolish === true;
+        const v2ActiveFlips = !defaultFlipV2Migrated
+          ? ['compactChatLayout', 'sidebarEmptyCollapse'].filter(
+              key => prevBase[key] === false && cleanBase[key] === true && saved[key] !== true
+            )
           : [];
+        const hasV2CompanionFlip = v2ActiveFlips.length > 0 && (
+          ((prevBase.effortDockPill === false || prevBase.effortDockPill === undefined) && cleanBase.effortDockPill === true) ||
+          ((prevBase.orchestratorCompactIcon === false || prevBase.orchestratorCompactIcon === undefined) && cleanBase.orchestratorCompactIcon === true) ||
+          (prevBase.hudTopBarMode === 'remaining' && cleanBase.hudTopBarMode === 'used') ||
+          (prevBase.sidebarGlassOpacity === 100 && cleanBase.sidebarGlassOpacity === 0)
+        );
+        const flipped = [
+          ...(isDefaultFlipBundle ? ['sidebarPolish', 'windowUnreadBadge'].filter(key => saved[key] !== true) : []),
+          ...(hasV2CompanionFlip ? v2ActiveFlips : []),
+        ];
         const suppressed = [...new Set([...added, ...flipped])];
         if (suppressed.length) {
           const legacyBase = { ...prevBase };
@@ -209,6 +225,7 @@
           localStorage.setItem(STORAGE_SETTINGS_KEY, JSON.stringify(merged));
           localStorage.setItem(STORAGE_FILE_CFG_KEY, baseJson);
           if (!defaultFlipMigrated) localStorage.setItem(STORAGE_DEFAULT_FLIP_KEY, '1');
+          if (!defaultFlipV2Migrated) localStorage.setItem(STORAGE_DEFAULT_FLIP_V2_KEY, '1');
         } catch {}
         return finalize({ ...base, ...merged });
       }
@@ -222,6 +239,11 @@
           localStorage.setItem(STORAGE_DEFAULT_FLIP_KEY, '1');
         } catch {}
       }
+      if (!defaultFlipV2Migrated) {
+        try {
+          localStorage.setItem(STORAGE_DEFAULT_FLIP_V2_KEY, '1');
+        } catch {}
+      }
       return finalize({ ...base, ...saved });
     } catch {
       return finalize({ ...base });
@@ -229,12 +251,41 @@
   }
 
   function isAllFeaturesDisabled(cfg) {
-    // Child settings (ripple, placeholder, page translation, translation depth, effort accent, HUD children under
+    // Child settings (ripple, placeholder, page translation, host UI translation gate, translation depth, effort accent, HUD children under
     // usageStatsEnabled, compact preset/text and pinned IDs) have no independent renderer lifecycle when their parent
     // toggle is off. Schema/launcher/channel/polling settings alone likewise need no renderer hooks.
+    const hasValidFont = (raw) => {
+      if (typeof raw !== 'string') return false;
+      if (/[\x00-\x1f\x7f]/.test(raw)) return false;
+      const trimmed = raw.trim();
+      if (!trimmed || trimmed.length > 120) return false;
+      const parts = trimmed.split(',');
+      if (parts.length > 5) return false;
+      for (let i = 0; i < parts.length; i += 1) {
+        let seg = parts[i].trim();
+        if (
+          seg.length >= 2 &&
+          ((seg[0] === '"' && seg[seg.length - 1] === '"') ||
+            (seg[0] === "'" && seg[seg.length - 1] === "'"))
+        ) {
+          seg = seg.slice(1, -1).trim();
+        }
+        seg = seg.replace(/ {2,}/g, ' ');
+        if (
+          !seg ||
+          !/^[\p{L}\p{M}0-9 ._+-]+$/u.test(seg) ||
+          !/[\p{L}0-9]/u.test(seg) ||
+          /^(?:inherit|initial|unset|revert|revert-layer|default|none|normal)$/i.test(seg)
+        ) {
+          return false;
+        }
+      }
+      return true;
+    };
     return cfg.language === 'en' && cfg.palette === 'host' && cfg.homeLayout === 'off' &&
       cfg.stepTimelineStyle === 'off' && cfg.mascot === 'off' && cfg.logoInk === 'host' &&
       cfg.pinRightPane === 'off' && cfg.effortSliderStyle === 'off' &&
+      !hasValidFont(cfg.chatFontFamily) && !hasValidFont(cfg.codeFontFamily) &&
       cfg.compactChatLayout !== true && cfg.windowUnreadBadge !== true &&
       cfg.sidebarPolish !== true && cfg.sidebarEmptyCollapse !== true &&
       cfg.sidebarExtensionsSection !== true && cfg.smartRenameMenu !== true &&
@@ -253,7 +304,7 @@
     try { globalThis[Symbol.for('ag-cs.dock-width-cleanup')]?.(); } catch {}
     const attrs = `
       data-ag-cs-bot-key data-ag-cs-cache-key data-ag-cs-caret-host data-ag-cs-caret-typing
-      data-ag-cs-caret-visible data-ag-cs-cjk data-ag-cs-composer data-ag-cs-convo-crab data-ag-cs-crab-anchor
+      data-ag-cs-caret-visible data-ag-cs-chat-font data-ag-cs-cjk data-ag-cs-code-font data-ag-cs-composer data-ag-cs-convo-crab data-ag-cs-crab-anchor
       data-ag-cs-crab-lifted data-ag-cs-crab-tucked data-ag-cs-chat-mode data-ag-cs-dock-aux-max data-ag-cs-dock-chat-mode data-ag-cs-dock-dragging
       data-ag-cs-dock-hidden data-ag-cs-dock-hidden-tab data-ag-cs-dock-inset data-ag-cs-dock-open data-ag-cs-dock-solo
       data-ag-cs-cache-ttl data-ag-cs-footer-layout data-ag-cs-ring-order
@@ -314,7 +365,8 @@
         '--ag-cs-snow-top', '--ag-cs-snow-bottom', '--ag-cs-frost-top', '--ag-cs-frost-bottom',
         '--ag-cs-dock-w', '--ag-cs-dock-solo-pr', '--ag-cs-dock-inset-top', '--ag-cs-split-w',
         '--ag-cs-dock-slot-left', '--ag-cs-dock-slot-top', '--ag-cs-dock-slot-width', '--ag-cs-dock-slot-height',
-        '--ag-cs-sidebar-glass-alpha', '--ag-cs-sidebar-glass-filter']) {
+        '--ag-cs-sidebar-glass-alpha', '--ag-cs-sidebar-glass-filter',
+        '--ag-cs-chat-font', '--ag-cs-code-font']) {
         el.style?.removeProperty?.(prop);
       }
     };
