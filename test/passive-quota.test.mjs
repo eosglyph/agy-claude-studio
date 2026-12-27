@@ -8,6 +8,14 @@ const require = createRequire(import.meta.url);
 const cdp = require('../src/cdp');
 const i18nLocales = require('../src/i18n-locales');
 
+async function waitUntil(predicate, description) {
+  for (let i = 0; i < 100; i++) {
+    if (predicate()) return;
+    await new Promise(resolve => setTimeout(resolve, 15));
+  }
+  assert.fail(description);
+}
+
 test('passive quota reads live v2.37.0 modelQuotaApi.queries and userStatus with zero automatic 25s polling', async () => {
   const futureSec = BigInt(1_796_205_377);
   const env = createPassiveQuotaSandbox({
@@ -128,7 +136,10 @@ test('passive quota reads live v2.37.0 modelQuotaApi.queries and userStatus with
         },
       },
     });
-    await new Promise((r) => setTimeout(r, 220));
+    await waitUntil(
+      () => ringBtn?.querySelector('span')?.textContent === '36%' && botBar?.innerHTML.includes('64%'),
+      'host store modelQuotaApi update should render 36% quota-used ring and 64% bottom HUD bar',
+    );
 
     assert.equal(env.getQuotaRpcCalls(), 0, 'Host store modelQuotaApi update must be read passively with 0 RPC calls');
     assert.equal(env.sandbox.window.__agClaudeStudio.getState().quotaSource, 'modelQuotaApi');
@@ -158,13 +169,6 @@ const pool = (five, week) => ({ groups: [{ displayName: 'Gemini', buckets: [
 const api = (data, time, extra = {}) => ({ queries: { all: {
   status: 'fulfilled', endpointName: 'getModelQuota', fulfilledTimeStamp: time, data, ...extra,
 } } });
-async function waitUntil(predicate, description) {
-  for (let i = 0; i < 100; i++) {
-    if (predicate()) return;
-    await new Promise(resolve => setTimeout(resolve, 15));
-  }
-  assert.fail(description);
-}
 
 test('both refresh buttons share one native activation, a verified cache result and a 180s cooldown', async t => {
   const initial = {

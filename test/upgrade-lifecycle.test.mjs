@@ -1927,7 +1927,12 @@ test('cross-gen drift freeze allows read-only usageCacheLoad/listLocalConversati
               evalExprs.push(expr);
               if (expr === cdp.REMOVE_EXPRESSION) removeExprCount += 1;
               replyMsg({ result: { type: 'object', value: { status: 'ok', version: cdp.PLUGIN_VERSION } } });
-              if (registeredIds.size >= 2) initialApplyDone();
+              // writePageScripts evaluates configExpr first, then checks canCommit() before evaluating
+              // the full bootstrap expr. Wait until the full bootstrap reply has been delivered so the
+              // child exits apply(entry) before the test triggers backend drift.
+              if (registeredIds.size >= 2 && expr.includes('ag-claude-studio-css')) {
+                setTimeout(() => initialApplyDone(), 25);
+              }
               continue;
             }
             replyMsg({});
