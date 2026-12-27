@@ -3110,6 +3110,26 @@ test('Sidecar startup official i18n detection auto-disables hostUiTranslation on
     assert.equal(hungRes, '');
     assert.equal(hangConnects, 1, 'shared deadline must stop after first target consumes budget');
     assert.ok(elapsed < 280, `shared deadline must stay bounded (got ${elapsed}ms)`);
+
+    // 9. Headless event-loop regression (Linux CI): timeout timer must stay ref'd until finally clears it
+    //    so awaiting a hung CDP connect in a process with no other active handles never exits early.
+    const bridgeHref = new URL('../sidecars/studio/server/cdp-bridge.mjs', import.meta.url).href;
+    const { execFileSync } = await import('node:child_process');
+    const probeOut = execFileSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `import { detectOfficialHostLocaleViaCdp, detectNativeContextRingEnabledViaCdp, resetNativeRingProbeCache } from ${JSON.stringify(bridgeHref)};
+         const hungCdp = { readActivePorts: () => [9222], listPages: async () => [{ webSocketDebuggerUrl: 'ws://127.0.0.1:9222/h1', type: 'page', url: 'file:///1.html' }], isAntigravityPageTarget: () => true, CdpSession: { connect: async () => new Promise(() => {}) } };
+         const r1 = await detectOfficialHostLocaleViaCdp({ cdpClient: hungCdp, timeoutMs: 80, pages: [{ webSocketDebuggerUrl: 'ws://127.0.0.1:9222/h1', type: 'page', url: 'file:///1.html' }] });
+         resetNativeRingProbeCache();
+         const r2 = await detectNativeContextRingEnabledViaCdp({ cdpClient: hungCdp, ports: [9222], timeoutMs: 100 });
+         console.log(JSON.stringify({ r1, r2 }));`,
+      ],
+      { encoding: 'utf8', timeout: 5000, windowsHide: true }
+    ).trim();
+    assert.deepEqual(JSON.parse(probeOut), { r1: '', r2: null });
   } finally {
     resetOfficialI18nStartupState();
     fs.rmSync(tmpDir, { recursive: true, force: true });

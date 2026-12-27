@@ -1931,7 +1931,7 @@
     if (id !== NATIVE_EXECUTOR_SETTING_ID) return false;
     if (typeof runtime.openNativeSetting === 'function') {
       try {
-        const delegated = runtime.openNativeSetting(id);
+        const delegated = runtime.openNativeSetting(id, anchorEl);
         if (delegated) return true;
       } catch {}
     }

@@ -273,10 +273,16 @@
     quotaFeedback = null;
   }
 
-  function setQuotaFeedback(text, kind = 'info', durationMs = 3600) {
+  function setQuotaFeedback(text, kind = 'info', durationMs = 3600, opts = null) {
     clearQuotaFeedback();
     if (!text) return;
-    quotaFeedback = { text: String(text), kind, until: Date.now() + durationMs };
+    quotaFeedback = {
+      text: String(text),
+      kind,
+      until: Date.now() + durationMs,
+      settingId: typeof opts?.settingId === 'string' ? opts.settingId : '',
+      actionLabel: typeof opts?.actionLabel === 'string' ? opts.actionLabel : '',
+    };
     quotaFeedbackTimer = setTimeout(() => {
       quotaFeedbackTimer = null;
       quotaFeedback = null;

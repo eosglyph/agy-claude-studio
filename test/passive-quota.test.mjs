@@ -252,6 +252,22 @@ test('refresh in an active composer without its indicator shows local guidance a
   const hint = () => pop.querySelector('.ag-cs-ctx-quota-hint');
   await waitUntil(() => hint()?.textContent === i18nLocales.getUiStrings('zh-CN').quotaRefreshEnableIndicator, 'calm settings hint on the current tab');
   assert.equal(hint().getAttribute('role'), 'status');
+  const jumpBtn = pop.querySelector('button[data-ctx-open-setting="contextUsageIndicatorEnabled"]');
+  assert.ok(jumpBtn, 'enable-indicator guidance includes jump button to native settings');
+  assert.equal(jumpBtn.textContent, '前往设置页 ↗');
+  const openedSettings = [];
+  env.card.__reactFiber$test = {
+    memoizedProps: {
+      stepHandler: {
+        openSetting(arg) { openedSettings.push(arg); },
+      },
+    },
+    return: null,
+  };
+  jumpBtn.dispatch('click');
+  assert.equal(openedSettings.length, 1, 'clicking jump button invokes host stepHandler.openSetting once');
+  assert.equal(openedSettings[0]?.settingId, 'contextUsageIndicatorEnabled');
+  assert.equal(env.body.querySelector('.ag-cs-ctx-popover'), null, 'closes context popover after jumping to native settings');
   assert.equal(unrelatedClicks + env.getQuotaRpcCalls(), 0);
   assert.equal(env.sandbox.__agClaudeStudio.getState().quotaManualCooldownMs, 0);
 });
@@ -266,9 +282,11 @@ test('all 5 locales provide passive quota empty, source, and cooldown messages',
     assert.ok(ui.quotaSourceManual, `${lang} missing quotaSourceManual`);
     assert.ok(ui.quotaSourceSnapshot, `${lang} missing quotaSourceSnapshot`);
     assert.ok(ui.quotaRefreshingLabel, `${lang} missing quotaRefreshingLabel`);
-    for (const key of ['quotaRefreshUnavailable', 'quotaRefreshAfterTurn', 'quotaRefreshEnableIndicator', 'quotaRefreshPanelOpen']) {
+    for (const key of ['quotaRefreshUnavailable', 'quotaRefreshAfterTurn', 'quotaRefreshEnableIndicator', 'quotaRefreshPanelOpen', 'openNativeSettingBtn']) {
       assert.ok(ui[key], `${lang} missing ${key}`);
     }
+    assert.equal(ui.openNativeSettingBtn, ui.psOrchOpenExecutorSettings, `${lang} openNativeSettingBtn must match periodic selector jump label`);
+    assert.match(ui.openNativeSettingBtn, /↗$/, `${lang} jump label keeps arrow`);
     assert.equal(typeof ui.quotaCooldownMsg, 'function', `${lang} missing quotaCooldownMsg`);
     assert.equal(typeof ui.quotaCooldownShort, 'function', `${lang} missing quotaCooldownShort`);
     assert.ok(ui.quotaFallbackWindowLabel, `${lang} missing quotaFallbackWindowLabel`);

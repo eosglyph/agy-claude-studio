@@ -1966,7 +1966,7 @@
                 guideBtn.type = 'button';
                 guideBtn.className = 'native-setting-jump-btn';
                 guideBtn.setAttribute('data-open-native-setting', 'contextUsageIndicatorEnabled');
-                guideBtn.textContent = guideT.btn || '前往原生设置 ↗';
+                guideBtn.textContent = guideT.btn || '前往设置页 ↗';
                 guideBtn.addEventListener('click', (ev) => {
                   ev.stopPropagation();
                   if (guideBtn.disabled) return;

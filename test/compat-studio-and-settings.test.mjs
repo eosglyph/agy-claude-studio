@@ -1894,9 +1894,17 @@ test('native context ring detection, whitelisted openNativeSettingInHost, and St
     ].join('\n'),
     ctx,
   );
+  const expectedBtnLabels = {
+    'zh-CN': '前往设置页 ↗',
+    'zh-TW': '前往設定頁 ↗',
+    yue: '前往設定頁 ↗',
+    en: 'Open Settings ↗',
+    ja: '設定ページへ ↗',
+  };
   for (const lang of ['zh-CN', 'zh-TW', 'yue', 'en', 'ja']) {
     const g = ui.TEXTS[lang]?.nativeRingGuide;
     assert.ok(g && g.hint && g.btn && g.opened && g.unavailable, `${lang} must define nativeRingGuide`);
+    assert.equal(g.btn, expectedBtnLabels[lang], `${lang} nativeRingGuide.btn must match unified settings jump label`);
   }
   const baseCfg = { ...cdp.DEFAULT_CONFIG, language: 'zh-CN', usageStatsEnabled: true, inlineStats: true };
   ui.setCfg({ ...baseCfg });
