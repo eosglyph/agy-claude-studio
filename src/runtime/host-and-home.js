@@ -2232,9 +2232,9 @@
     // Metadata alone has no step timestamps. Use it only with complete step dates
     // or when the summary dates place all usage within one hour.
     const meta = sum.trajectoryMetadata;
-    const sameHour = !isFork && !sum.forkParentConversationId && !meta?.forkParentConversationId && !meta?.parentConversationId &&
+    const sameHour = !isFork && !sum.orphanLocal && !sum.forkParentConversationId && !meta?.forkParentConversationId && !meta?.parentConversationId &&
       !meta?.rootConversationId && sameUsageHour(sum.createdTime, sum.lastModifiedTime);
-    const light = hasLightRpc && (steps || sameHour);
+    const light = hasLightRpc && !isFork && (steps || sameHour);
     return light || manual || mayReadFullOnHome(sum) ? { light, manual, steps, isFork } : null;
   }
 
@@ -2357,7 +2357,7 @@
           rec.usageReadLightOnly = true;
           return await tryUpgradeLightToFull(rec);
         }
-        if (isSubagentSum(effectiveSum)) {
+        if (isSubagentSum(effectiveSum) || effectiveSum?.orphanLocal === true) {
           rec.usageReadLightOnly = true;
           if (manual) return await tryUpgradeLightToFull(rec);
         }
