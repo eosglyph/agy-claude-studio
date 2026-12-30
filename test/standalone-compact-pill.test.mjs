@@ -750,3 +750,111 @@ test('compact pill docks onto Studio ring by default (falling back to native rin
     env.cleanup();
   }
 });
+
+test('Swarm subagent model-less footer keeps right spacer, preserves leaf worker badge, and tears down cleanly (Issue #66)', async () => {
+  const composerCss = read('src/styles/composer.css');
+  assert.match(
+    composerCss,
+    /html\[data-ag-cs-style\]\[data-ag-cs-composer="on"\] \.agy-composer-footer\s*\{[\s\S]*?justify-content:\s*flex-start\s*!important;/,
+    'composer footer overrides native justify-between with flex-start'
+  );
+  assert.match(
+    composerCss,
+    /html\[data-ag-cs-style\]\[data-ag-cs-composer="on"\] \.agy-composer-footer::after\s*\{[\s\S]*?order:\s*5;[\s\S]*?flex:\s*1 1 0;/,
+    'compact composer footer keeps flexible spacer so right-side controls stay anchored without model selector'
+  );
+  assert.match(
+    composerCss,
+    /\.agy-composer-footer > div:nth-child\(1\) > div\.flex:not\(\[data-ag-cs-footer-leaf="1"\]\)/,
+    'level-2 wrapper flattening skips JS-tagged leaf badges'
+  );
+  assert.match(
+    composerCss,
+    /\.agy-composer-footer > div:nth-child\(1\) > div\.flex > div\.flex:not\(\[data-ag-cs-footer-leaf="1"\]\)/,
+    'level-3 wrapper flattening skips JS-tagged leaf badges'
+  );
+  assert.ok(cdp.REMOVE_EXPRESSION.includes('data-ag-cs-footer-leaf'), 'REMOVE_EXPRESSION strips data-ag-cs-footer-leaf');
+
+  const env = createCompactPillEnv({ usedTokens: 72000, maxTokens: 200000 });
+  try {
+    // Build a Swarm worker subagent composer (no div.no-focus-agent-input / no model-selector-trigger)
+    const subScope = env.makeEl('div', {
+      attrs: { 'data-testid': 'subagent-tab-conversation', 'data-cascade-id': '22222222-2222-4222-8222-222222222222' },
+    });
+    const subInputBox = env.makeEl('div', {
+      attrs: { 'data-testid': 'agent-input-box', 'data-cascade-id': '22222222-2222-4222-8222-222222222222' },
+    });
+    const subCard = env.makeEl('div', { className: 'surface-composer-card' });
+    const subFooter = env.makeEl('div', { className: 'agy-composer-footer' });
+    const subLeftGroup = env.makeEl('div', { className: 'flex min-w-0 flex-1 items-center' });
+    const subOuterFlex = env.makeEl('div', { className: 'flex items-center gap-1' });
+    const subDepth3Badge = env.makeEl('div', { className: 'flex items-center gap-1' });
+    subDepth3Badge.append(env.makeEl('svg'), env.makeEl('span', { text: 'backend' }));
+    subOuterFlex.appendChild(subDepth3Badge);
+    const subDepth2Badge = env.makeEl('div', { className: 'flex items-center gap-1' });
+    subDepth2Badge.append(env.makeEl('svg'), env.makeEl('span', { text: 'worker' }));
+    subLeftGroup.append(subOuterFlex, subDepth2Badge);
+    const subRightGroup = env.makeEl('div', { className: 'shrink-0 flex items-center' });
+    subFooter.append(subLeftGroup, subRightGroup);
+    subCard.appendChild(subFooter);
+    subInputBox.appendChild(subCard);
+    subScope.appendChild(subInputBox);
+    env.sandbox.document.body.appendChild(subScope);
+
+    // Also add a normal model wrapper in the primary footer to verify it is NOT tagged as a leaf badge
+    const mainLeftGroup = env.makeEl('div', { className: 'flex min-w-0 flex-1 items-center' });
+    const mainFlexWrap = env.makeEl('div', { className: 'flex items-center' });
+    const mainModelWrap = env.makeEl('div', { className: 'flex items-center no-focus-agent-input' });
+    mainModelWrap.appendChild(env.makeEl('button', { attrs: { 'data-testid': 'model-selector-trigger', type: 'button' } }));
+    mainFlexWrap.appendChild(mainModelWrap);
+    mainLeftGroup.appendChild(mainFlexWrap);
+    env.footer.insertBefore(mainLeftGroup, env.footer.firstChild);
+
+    vm.runInNewContext(
+      cdp.buildInjectExpression({
+        ...cdp.DEFAULT_CONFIG,
+        language: 'zh-CN',
+        mascot: 'off',
+        composerRestyle: true,
+        usageStatsEnabled: true,
+        inlineStats: true,
+        compactEnhance: true,
+        compactPill: true,
+      }),
+      env.sandbox
+    );
+    await new Promise((r) => setTimeout(r, 80));
+
+    assert.equal(subOuterFlex.getAttribute('data-ag-cs-footer-leaf'), null, 'outer flex wrapper stays un-tagged');
+    assert.equal(subDepth3Badge.getAttribute('data-ag-cs-footer-leaf'), '1', 'depth-3 Swarm worker badge is preserved');
+    assert.equal(subDepth2Badge.getAttribute('data-ag-cs-footer-leaf'), '1', 'depth-2 Swarm worker badge is preserved');
+    assert.equal(mainFlexWrap.getAttribute('data-ag-cs-footer-leaf'), null, 'normal outer model wrapper stays un-tagged');
+    assert.equal(mainModelWrap.getAttribute('data-ag-cs-footer-leaf'), null, 'normal model-selector wrapper stays un-tagged');
+
+    const subStats = subFooter.querySelector('.ag-cs-inline-stats');
+    const subRing = subFooter.querySelector('.ag-cs-context-ring');
+    const subPill = subFooter.querySelector('.ag-cs-compact-pill');
+    assert.ok(subStats, 'inline stats mounts on Swarm subagent footer');
+    assert.ok(subRing, 'context ring mounts on Swarm subagent footer');
+    assert.ok(subPill, 'compact pill mounts on Swarm subagent footer');
+    assert.equal(subPill.getAttribute('data-ag-cs-compact-dock'), 'studio');
+    assert.equal(subRing.getAttribute('data-ag-cs-ctx-dock'), 'open');
+    assert.equal(subPill.getAttribute('data-ag-cs-ctx-dock'), 'open');
+
+    // Disabling composerRestyle cleans leaf badge tags
+    env.sandbox.window.__agClaudeStudio.refreshConfig({ composerRestyle: false });
+    assert.equal(subDepth3Badge.getAttribute('data-ag-cs-footer-leaf'), null);
+    assert.equal(subDepth2Badge.getAttribute('data-ag-cs-footer-leaf'), null);
+
+    // Re-enable and verify full REMOVE_EXPRESSION teardown
+    env.sandbox.window.__agClaudeStudio.refreshConfig({ composerRestyle: true });
+    assert.equal(subDepth3Badge.getAttribute('data-ag-cs-footer-leaf'), '1');
+    vm.runInNewContext(cdp.REMOVE_EXPRESSION, env.sandbox);
+    assert.equal(subDepth3Badge.getAttribute('data-ag-cs-footer-leaf'), null);
+    assert.equal(subDepth2Badge.getAttribute('data-ag-cs-footer-leaf'), null);
+    assert.equal(subFooter.getAttribute('data-ag-cs-has-compact-pill'), null);
+    assert.equal(subFooter.querySelector('.ag-cs-compact-pill'), null);
+  } finally {
+    env.cleanup();
+  }
+});
