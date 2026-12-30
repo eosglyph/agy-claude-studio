@@ -837,6 +837,53 @@
     }
   }
 
+  const FOOTER_LEAF_SKIP_SELECTOR =
+    '.no-focus-agent-input, [data-testid="model-selector-trigger"], [data-testid="permissions-selector-trigger"], [data-testid="context-usage-indicator"], [data-testid="add-context-button"], [data-testid="send-button"], [data-testid="input-cancel-button"], [data-testid="voice-live-pill"], .ag-cs-orch-switch, .ag-cs-effort-switch, .ag-cs-periodic-trigger';
+
+  function isFlexDiv(el) {
+    return Boolean(el && el.tagName === 'DIV' && el.classList?.contains?.('flex'));
+  }
+
+  function syncFooterLeafBadges(card, footer) {
+    const scope = card || footer;
+    if (!scope) return;
+    if (runtime.cfg.composerRestyle === false || !footer || !footer.classList?.contains?.('agy-composer-footer')) {
+      scope.querySelectorAll?.('[data-ag-cs-footer-leaf]').forEach((el) => {
+        removeAttrIfPresent(el, 'data-ag-cs-footer-leaf');
+      });
+      return;
+    }
+    const matched = new Set();
+    const leftGroup = footer.children?.[0];
+    if (leftGroup && leftGroup.tagName === 'DIV') {
+      const candidates = [];
+      for (const lv2 of leftGroup.children || []) {
+        if (!isFlexDiv(lv2)) continue;
+        candidates.push(lv2);
+        for (const lv3 of lv2.children || []) {
+          if (isFlexDiv(lv3)) candidates.push(lv3);
+        }
+      }
+      for (const el of candidates) {
+        if (!(el.childElementCount > 0)) continue;
+        let hasFlexDivChild = false;
+        for (const ch of el.children || []) {
+          if (isFlexDiv(ch)) {
+            hasFlexDivChild = true;
+            break;
+          }
+        }
+        if (hasFlexDivChild) continue;
+        if (el.querySelector?.(FOOTER_LEAF_SKIP_SELECTOR)) continue;
+        matched.add(el);
+        setAttrIfChanged(el, 'data-ag-cs-footer-leaf', '1');
+      }
+    }
+    scope.querySelectorAll?.('[data-ag-cs-footer-leaf]').forEach((el) => {
+      if (!matched.has(el)) removeAttrIfPresent(el, 'data-ag-cs-footer-leaf');
+    });
+  }
+
   function syncComposers(home = findHomeRoot()) {
     pruneDisconnectedSeasonalTargets();
     if (runtime.cfg.compactEnhance === false && runtime.compactGuideHintsMounted) teardownCompactGuideHints();
@@ -912,6 +959,7 @@
       const isHomeCard = isHomeComposer(card, home);
       const footer = card.querySelector('.agy-composer-footer') ||
         (isHomeCard ? card.querySelector('[data-testid="input-box-bottom-toolbar"]') : null);
+      syncFooterLeafBadges(card, footer);
       syncPeriodicTrigger(card, footer, modelBtn);
       syncOrchestratorSwitch(card, footer, modelBtn);
       if (typeof syncEffortSwitch === 'function') syncEffortSwitch(card, footer, modelBtn);

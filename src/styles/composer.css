@@ -247,12 +247,24 @@ html[data-ag-cs-style][data-ag-cs-composer="on"] .agy-composer-footer {
   background: transparent !important;
   display: flex !important;
   align-items: center !important;
+  justify-content: flex-start !important;
+}
+
+/* Keep right-side controls (order >= 7) anchored flush right even on model-less footers
+   (e.g. Swarm worker subagent pages without div.no-focus-agent-input) so native
+   justify-between never tears docked ring + /compact capsules apart. */
+html[data-ag-cs-style][data-ag-cs-composer="on"] .agy-composer-footer::after {
+  content: "";
+  order: 5;
+  flex: 1 1 0;
+  min-width: 0;
+  pointer-events: none;
 }
 
 /* Flatten inner wrappers cleanly without touching React nodes */
 html[data-ag-cs-style][data-ag-cs-composer="on"] .agy-composer-footer > div:nth-child(1),
-html[data-ag-cs-style][data-ag-cs-composer="on"] .agy-composer-footer > div:nth-child(1) > div.flex,
-html[data-ag-cs-style][data-ag-cs-composer="on"] .agy-composer-footer > div:nth-child(1) > div.flex > div.flex,
+html[data-ag-cs-style][data-ag-cs-composer="on"] .agy-composer-footer > div:nth-child(1) > div.flex:not([data-ag-cs-footer-leaf="1"]),
+html[data-ag-cs-style][data-ag-cs-composer="on"] .agy-composer-footer > div:nth-child(1) > div.flex > div.flex:not([data-ag-cs-footer-leaf="1"]),
 html[data-ag-cs-style][data-ag-cs-composer="on"] .agy-composer-footer > div:nth-child(2) {
   display: contents !important;
 }
@@ -376,8 +388,13 @@ html[data-ag-cs-style][data-ag-cs-composer="on"] .agy-composer-footer > div:nth-
 
 /* Any environment / agent selector inside footer */
 html[data-ag-cs-style][data-ag-cs-composer="on"] .agy-composer-footer > div:nth-child(1) > div.flex > button,
-html[data-ag-cs-style][data-ag-cs-composer="on"] .agy-composer-footer > div:nth-child(1) > div.flex > div:not(.flex) {
+html[data-ag-cs-style][data-ag-cs-composer="on"] .agy-composer-footer > div:nth-child(1) > div.flex > div:not(.flex),
+html[data-ag-cs-style][data-ag-cs-composer="on"] .agy-composer-footer > div:nth-child(1) [data-ag-cs-footer-leaf="1"] {
   order: 3 !important;
+}
+html[data-ag-cs-style][data-ag-cs-composer="on"] .agy-composer-footer > div:nth-child(1) [data-ag-cs-footer-leaf="1"] {
+  flex: 0 1 auto !important;
+  min-width: 0 !important;
 }
 
 /* Mic, Voice & Send/Cancel action cluster: pinned inside Tier 1 right edge (Claude layout) */
@@ -1325,7 +1342,8 @@ html[data-ag-cs-style][data-ag-cs-composer="on"][data-ag-cs-footer-layout="cente
   font-size: 12px !important;
 }
 html[data-ag-cs-style][data-ag-cs-composer="on"][data-ag-cs-footer-layout="centered"] .agy-composer-footer > div:nth-child(1) > div.flex > button,
-html[data-ag-cs-style][data-ag-cs-composer="on"][data-ag-cs-footer-layout="centered"] .agy-composer-footer > div:nth-child(1) > div.flex > div:not(.flex) {
+html[data-ag-cs-style][data-ag-cs-composer="on"][data-ag-cs-footer-layout="centered"] .agy-composer-footer > div:nth-child(1) > div.flex > div:not(.flex),
+html[data-ag-cs-style][data-ag-cs-composer="on"][data-ag-cs-footer-layout="centered"] .agy-composer-footer > div:nth-child(1) [data-ag-cs-footer-leaf="1"] {
   order: 2 !important;
 }
 html[data-ag-cs-style][data-ag-cs-composer="on"][data-ag-cs-footer-layout="centered"] .agy-composer-footer .ag-cs-orch-switch {
