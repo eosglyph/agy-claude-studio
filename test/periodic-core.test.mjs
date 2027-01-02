@@ -672,7 +672,7 @@ test('Orchestrator tab model groups v2.43.0 planners by index order, groups read
   }
 });
 
-test('parseOptionEffort and groupModelOptions group localized Chinese 低/中/高 options into one family and reject false positives', () => {
+test('parseOptionEffort and groupModelOptions group localized Chinese 低/中/高/极高/極高 options into one family and reject false positives', () => {
   assert.deepEqual(periodicCore.parseOptionEffort('Gemini Neon 低'), {
     base: 'Gemini Neon',
     effortId: 'low',
@@ -683,6 +683,26 @@ test('parseOptionEffort and groupModelOptions group localized Chinese 低/中/�
     effortId: 'medium',
     effortDisplay: 'Medium',
   });
+  assert.deepEqual(periodicCore.parseOptionEffort('Gemini Neon 极高'), {
+    base: 'Gemini Neon',
+    effortId: 'xhigh',
+    effortDisplay: 'XHigh',
+  });
+  assert.deepEqual(periodicCore.parseOptionEffort('Gemini Neon (极高)'), {
+    base: 'Gemini Neon',
+    effortId: 'xhigh',
+    effortDisplay: 'XHigh',
+  });
+  assert.deepEqual(periodicCore.parseOptionEffort('Gemini Neon（极高）'), {
+    base: 'Gemini Neon',
+    effortId: 'xhigh',
+    effortDisplay: 'XHigh',
+  });
+  assert.deepEqual(periodicCore.parseOptionEffort('Gemini Neon 極高'), {
+    base: 'Gemini Neon',
+    effortId: 'xhigh',
+    effortDisplay: 'XHigh',
+  });
   assert.deepEqual(periodicCore.parseOptionEffort('Orchestrator Gemini Neon 高'), {
     base: 'Orchestrator Gemini Neon',
     effortId: 'high',
@@ -692,6 +712,11 @@ test('parseOptionEffort and groupModelOptions group localized Chinese 低/中/�
     base: 'Claude Opus 5.5 · 1M',
     effortId: 'medium',
     effortDisplay: 'Medium',
+  });
+  assert.deepEqual(periodicCore.parseOptionEffort('Claude Opus 5.5 (极高) · 1M'), {
+    base: 'Claude Opus 5.5 · 1M',
+    effortId: 'xhigh',
+    effortDisplay: 'XHigh',
   });
   assert.deepEqual(periodicCore.parseOptionEffort('Claude Opus 5.5（ 中 ）'), {
     base: 'Claude Opus 5.5',
@@ -708,10 +733,13 @@ test('parseOptionEffort and groupModelOptions group localized Chinese 低/中/�
   for (const neg of [
     '处理中',
     '高级版',
+    '极高性能',
     '中文模型',
     'Gemini 处理中',
     'Gemini 高级版',
+    'Gemini 极高版',
     'Model - 中',
+    'Model - 极高',
     'Gemini Pro · 中',
     'Claude Opus 4.6 · 1M',
   ]) {
@@ -726,22 +754,23 @@ test('parseOptionEffort and groupModelOptions group localized Chinese 低/中/�
     { label: 'Gemini Neon 高', value: 1532, disabled: false, modelId: 'gemini-4-neon-high' },
     { label: 'Gemini Neon 低', value: 1534, disabled: false, modelId: 'gemini-4-neon-low' },
     { label: 'Gemini Neon 中', value: 1533, disabled: false, modelId: 'gemini-4-neon-medium' },
+    { label: 'Gemini Neon 极高', value: 1535, disabled: false, modelId: 'gemini-4-neon-xhigh' },
     { label: 'Claude Opus 5.5 中', value: 1401, disabled: false, modelId: 'claude-opus-5-5-medium' },
     { label: 'Claude Opus 5.5 高', value: 1402, disabled: false, modelId: 'claude-opus-5-5-high' },
     { label: '中文模型', value: 9001, disabled: false, modelId: 'zh-custom' },
     { label: 'Gemini 处理中', value: 9002, disabled: false, modelId: 'zh-processing' },
   ];
 
-  const grouped = periodicCore.groupModelOptions(zhOptions, zhOptions[2]);
+  const grouped = periodicCore.groupModelOptions(zhOptions, zhOptions[3]);
   assert.equal(grouped.availableCount, 1);
   assert.ok(grouped.bySymbol.Ne, 'Gemini Neon activates Ne tile');
   assert.equal(grouped.bySymbol.Ne.baseName, 'Gemini Neon');
   assert.equal(grouped.bySymbol.Ne.isSelected, true);
-  assert.equal(grouped.bySymbol.Ne.selectedEffortId, 'medium');
+  assert.equal(grouped.bySymbol.Ne.selectedEffortId, 'xhigh');
   assert.deepEqual(
     grouped.bySymbol.Ne.variants.map((v) => v.effortId),
-    ['low', 'medium', 'high'],
-    'Gemini Neon 低/中/高 collapses into one family with 3 ordered real variants'
+    ['low', 'medium', 'high', 'xhigh'],
+    'Gemini Neon 低/中/高/极高 collapses into one family with 4 ordered real variants'
   );
 
   const opusFam = grouped.families.find((f) => f.baseName === 'Claude Opus 5.5');
@@ -759,8 +788,10 @@ test('parseOptionEffort and groupModelOptions group localized Chinese 低/中/�
     { label: 'Gemini Neon 低', value: 2534, modelId: 'gemini-4-neon-low' },
     { label: 'Gemini Neon 中', value: 2533, modelId: 'gemini-4-neon-medium' },
     { label: 'Gemini Neon 高', value: 2532, modelId: 'gemini-4-neon-high' },
+    { label: 'Gemini Neon 极高', value: 2535, modelId: 'gemini-4-neon-xhigh' },
   ];
   assert.equal(periodicCore.findMatchingOrchestratorPlanner(zhPlanners, zhOptions[2], 'medium').value, 2533);
+  assert.equal(periodicCore.findMatchingOrchestratorPlanner(zhPlanners, zhOptions[3], 'xhigh').value, 2535);
 
   // P2-1 regression: context-window variants (· 1M) stay in distinct families from standard context variants
   const ctxOptions = [
@@ -800,10 +831,17 @@ test('parseOptionEffort and groupModelOptions group localized Chinese 低/中/�
     'Gemini Neon ( 中 ) · 1M',
     'Gemini Neon（高）',
     'Gemini Neon 中',
+    'Gemini Neon 极高',
+    'Gemini Neon (极高)',
+    'Gemini Neon（极高）',
+    'Gemini Neon (极高) · 1M',
+    'Gemini Neon 極高',
     'Model - 中',
+    'Model - 极高',
     'Gemini Pro · 中',
     'Claude Opus 4.6 · 1M',
     '处理中',
+    'Gemini 极高版',
   ]) {
     assert.deepEqual(
       { ...standalonePeriodic.parseOptionEffort(sample) },
