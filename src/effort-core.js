@@ -129,12 +129,14 @@
   const DETENT = 0.8;
   const DRAG_THRESHOLD_PX = 3;
 
-  // Bounded to observed native Antigravity Chinese effort labels (低/中/高) to avoid
+  // Bounded to observed native Antigravity Chinese effort labels (低/中/高/极高/極高) to avoid
   // speculative mappings or false positives on generic Chinese UI words (e.g. 无/关).
   const ZH_EFFORT_MAP = Object.freeze({
     低: 'low',
     中: 'medium',
     高: 'high',
+    极高: 'xhigh',
+    極高: 'xhigh',
   });
 
   const INLINE_BADGE_LEVELS = Object.freeze({
@@ -153,7 +155,8 @@
     /^(none|off|minimal|light|low|med(?:ium)?|high|extra\s+high|extra|xhigh|max|ultra)(?:\s+thinking)?$/i;
   const EN_LABEL_EFFORT_RE =
     /^(.+?)\s*(?:\(\s*(None|Off|Minimal|Light|Low|Medium|Extra\s+High|High|Extra|XHigh|Max|Ultra)(?:\s+Thinking)?\s*\)|\s+(None|Off|Minimal|Light|Low|Medium|Extra\s+High|High|Extra|XHigh|Max|Ultra))\s*$/i;
-  const ZH_LABEL_EFFORT_RE = /^(.+?)\s*(?:\(\s*([低中高])\s*\)|（\s*([低中高])\s*）|\s+([低中高]))\s*$/;
+  const ZH_LABEL_EFFORT_RE =
+    /^(.+?)\s*(?:\(\s*(极高|極高|[低中高])\s*\)|（\s*(极高|極高|[低中高])\s*）|\s+(极高|極高|[低中高]))\s*$/;
 
   function splitContextWindowSuffix(label) {
     const trimmed = String(label || '').trim();

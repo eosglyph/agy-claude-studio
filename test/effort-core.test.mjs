@@ -181,21 +181,33 @@ test('normalizeEffortStyle and Codex effort math stay consistent with dsh-codex-
   assert.equal(m.v, 0);
 });
 
-test('parseEffortBadge & parseEffortBadgeDetail support native Chinese 低/中/高 alongside English while rejecting substrings and unverified labels', () => {
+test('parseEffortBadge & parseEffortBadgeDetail support native Chinese 低/中/高/极高/極高 alongside English while rejecting substrings and unverified labels', () => {
   // Observed native Chinese badges (standalone + parenthesized + context window suffix)
   assert.equal(effortCore.parseEffortBadge('低'), 'low');
   assert.equal(effortCore.parseEffortBadge(' 中 '), 'medium');
   assert.equal(effortCore.parseEffortBadge('高'), 'high');
+  assert.equal(effortCore.parseEffortBadge('极高'), 'xhigh');
+  assert.equal(effortCore.parseEffortBadge(' 极高 '), 'xhigh');
+  assert.equal(effortCore.parseEffortBadge('極高'), 'xhigh');
   assert.equal(effortCore.parseEffortBadge('(中)'), 'medium');
   assert.equal(effortCore.parseEffortBadge('（高）'), 'high');
+  assert.equal(effortCore.parseEffortBadge('(极高)'), 'xhigh');
+  assert.equal(effortCore.parseEffortBadge('（极高）'), 'xhigh');
+  assert.equal(effortCore.parseEffortBadge('( 极高 )'), 'xhigh');
+  assert.equal(effortCore.parseEffortBadge('（ 极高 ）'), 'xhigh');
+  assert.equal(effortCore.parseEffortBadge('（極高）'), 'xhigh');
   assert.equal(effortCore.parseEffortBadge('( 中 )'), 'medium');
   assert.equal(effortCore.parseEffortBadge('（ 高 ）'), 'high');
   assert.equal(effortCore.parseEffortBadge(' (低) · 1M '), 'low');
   assert.equal(effortCore.parseEffortBadge('(High · 1M)'), 'high');
   assert.equal(effortCore.parseEffortBadge('(中 · 1M)'), 'medium');
   assert.equal(effortCore.parseEffortBadge('（高 • 200k ctx）'), 'high');
+  assert.equal(effortCore.parseEffortBadge('(极高) · 1M'), 'xhigh');
+  assert.equal(effortCore.parseEffortBadge('（极高 • 200k ctx）'), 'xhigh');
   assert.deepEqual(effortCore.parseEffortBadgeDetail(' 中 '), { id: 'medium', raw: '中', badgeLevel: 'medium' });
   assert.deepEqual(effortCore.parseEffortBadgeDetail('高'), { id: 'high', raw: '高', badgeLevel: 'high' });
+  assert.deepEqual(effortCore.parseEffortBadgeDetail('极高'), { id: 'xhigh', raw: '极高', badgeLevel: 'xhigh' });
+  assert.deepEqual(effortCore.parseEffortBadgeDetail(' 極高 '), { id: 'xhigh', raw: '極高', badgeLevel: 'xhigh' });
 
   // English preservation (including Extra vs Extra High badgeLevel/raw distinction & Thinking suffix)
   assert.deepEqual(effortCore.parseEffortBadgeDetail('Extra'), { id: 'xhigh', raw: 'extra', badgeLevel: 'extra' });
@@ -209,20 +221,24 @@ test('parseEffortBadge & parseEffortBadgeDetail support native Chinese 低/中/�
     '',
     '处理中',
     '高级版',
+    '极高性能',
     '中文',
     '中文模型',
     '低延迟',
     'Gemini Neon 中',
+    'Gemini Neon 极高',
     'Orchestrator Gemini Neon 高',
     'Gemini 4 Neon High',
     '(中）',
     '（高)',
+    '(极高）',
+    '（极高)',
     '( · 1M )',
     '(处理中 · 1M)',
+    '(极高版 · 1M)',
     '无',
     '关',
     '超高',
-    '极高',
     '极简',
     '极限',
   ]) {
@@ -234,40 +250,70 @@ test('parseEffortBadge & parseEffortBadgeDetail support native Chinese 低/中/�
 test('parseModelLabelEffort & resolveClaudeEffortSteps handle bounded Chinese suffixes and reject false positives', () => {
   assert.deepEqual(effortCore.parseModelLabelEffort('Gemini Neon 低'), { base: 'Gemini Neon', effort: 'low' });
   assert.deepEqual(effortCore.parseModelLabelEffort('Gemini Neon 中'), { base: 'Gemini Neon', effort: 'medium' });
+  assert.deepEqual(effortCore.parseModelLabelEffort('Gemini Neon 高'), { base: 'Gemini Neon', effort: 'high' });
+  assert.deepEqual(effortCore.parseModelLabelEffort('Gemini Neon 极高'), { base: 'Gemini Neon', effort: 'xhigh' });
+  assert.deepEqual(effortCore.parseModelLabelEffort('Gemini Neon (极高)'), { base: 'Gemini Neon', effort: 'xhigh' });
+  assert.deepEqual(effortCore.parseModelLabelEffort('Gemini Neon（极高）'), { base: 'Gemini Neon', effort: 'xhigh' });
+  assert.deepEqual(effortCore.parseModelLabelEffort('Gemini Neon ( 极高 )'), { base: 'Gemini Neon', effort: 'xhigh' });
+  assert.deepEqual(effortCore.parseModelLabelEffort('Gemini Neon（ 极高 ）'), { base: 'Gemini Neon', effort: 'xhigh' });
+  assert.deepEqual(effortCore.parseModelLabelEffort('Gemini Neon 極高'), { base: 'Gemini Neon', effort: 'xhigh' });
+  assert.deepEqual(effortCore.parseModelLabelEffort('Gemini Neon（極高）'), { base: 'Gemini Neon', effort: 'xhigh' });
+  assert.deepEqual(effortCore.parseModelLabelEffortDetail('Gemini Neon 极高'), {
+    base: 'Gemini Neon',
+    effort: 'xhigh',
+    rawEffort: '极高',
+    contextSuffix: '',
+  });
   assert.deepEqual(effortCore.parseModelLabelEffort('Orchestrator Gemini Neon 高'), {
     base: 'Orchestrator Gemini Neon',
     effort: 'high',
   });
+  assert.deepEqual(effortCore.parseModelLabelEffort('Orchestrator Gemini Neon 极高'), {
+    base: 'Orchestrator Gemini Neon',
+    effort: 'xhigh',
+  });
   assert.deepEqual(effortCore.parseModelLabelEffort('Claude Opus 5.5 中'), { base: 'Claude Opus 5.5', effort: 'medium' });
   assert.deepEqual(effortCore.parseModelLabelEffort('Gemini Neon (中) · 1M'), { base: 'Gemini Neon', effort: 'medium' });
+  assert.deepEqual(effortCore.parseModelLabelEffort('Gemini Neon (极高) · 1M'), { base: 'Gemini Neon', effort: 'xhigh' });
+  assert.deepEqual(effortCore.parseModelLabelEffort('Gemini Neon 极高 · 1M'), { base: 'Gemini Neon', effort: 'xhigh' });
   assert.deepEqual(effortCore.parseModelLabelEffort('Gemini Neon ( 中 )'), { base: 'Gemini Neon', effort: 'medium' });
   assert.deepEqual(effortCore.parseModelLabelEffort('Gemini Neon（ 中 ）'), { base: 'Gemini Neon', effort: 'medium' });
   assert.deepEqual(effortCore.parseModelLabelEffort('Gemini 4 Neon ( High )'), { base: 'Gemini 4 Neon', effort: 'high' });
   assert.deepEqual(effortCore.parseModelLabelEffort('Gemini Neon（高） • 200k ctx'), { base: 'Gemini Neon', effort: 'high' });
+  assert.deepEqual(effortCore.parseModelLabelEffort('Gemini Neon（极高） • 200k ctx'), { base: 'Gemini Neon', effort: 'xhigh' });
   assert.deepEqual(effortCore.parseModelLabelEffort('Gemini Neon 中 · extended'), { base: 'Gemini Neon', effort: 'medium' });
 
   // Negative controls: no trailing boundary, dangling separator, or unverified label -> untouched base, empty effort
   for (const neg of [
     '处理中',
     '高级版',
+    '极高性能',
     '中文模型',
     'Gemini 处理中',
     'Gemini 高级版',
+    'Gemini 极高版',
     'Gemini 低延迟版',
     'Model - 中',
     'Gemini Pro - 高',
+    'Gemini Pro - 极高',
     'Gemini Pro · 中',
+    'Gemini Pro · 极高',
     'Gemini Pro / 中',
     'Gemini Pro: 高',
     'Gemini Neon (中文)',
     'Gemini Neon（高级）',
     'Gemini Neon (中）',
     'Gemini Neon （高)',
+    'Gemini Neon (极高）',
+    'Gemini Neon （极高)',
     'Gemini Neon 无',
     'Gemini Neon 超高',
     '中',
+    '极高',
     '(中)',
+    '(极高)',
     '（高）',
+    '（极高）',
   ]) {
     assert.deepEqual(
       effortCore.parseModelLabelEffort(neg),
@@ -276,29 +322,44 @@ test('parseModelLabelEffort & resolveClaudeEffortSteps handle bounded Chinese su
     );
   }
 
-  // resolveClaudeEffortSteps groups localized Chinese model options and honors Chinese badgeEffort
+  // resolveClaudeEffortSteps groups localized Chinese model options (including 极高) and honors Chinese badgeEffort
   const zhOptions = [
     { label: 'Gemini Neon 高', value: 1532 },
     { label: 'Gemini Neon 低', value: 1534 },
+    { label: 'Gemini Neon 极高', value: 1535 },
     { label: 'Gemini Neon 中', value: 1533 },
     { label: 'Claude Opus 5.5 中', value: 1401 },
   ];
   const zhRes = effortCore.resolveClaudeEffortSteps(zhOptions, 'Gemini Neon 中', '中');
   assert.equal(zhRes.baseName, 'Gemini Neon');
   assert.equal(zhRes.hasRealVariants, true);
-  assert.deepEqual(zhRes.steps.map((s) => s.id), ['low', 'medium', 'high']);
-  assert.deepEqual(zhRes.steps.map((s) => s.option.value), [1534, 1533, 1532]);
+  assert.deepEqual(zhRes.steps.map((s) => s.id), ['low', 'medium', 'high', 'xhigh']);
+  assert.deepEqual(zhRes.steps.map((s) => s.option.value), [1534, 1533, 1532, 1535]);
   assert.equal(zhRes.selectedIdx, 1);
+
+  const zhXHighRes = effortCore.resolveClaudeEffortSteps(zhOptions, 'Gemini Neon 极高', '极高');
+  assert.equal(zhXHighRes.baseName, 'Gemini Neon');
+  assert.equal(zhXHighRes.hasRealVariants, true);
+  assert.deepEqual(zhXHighRes.steps.map((s) => s.id), ['low', 'medium', 'high', 'xhigh']);
+  assert.deepEqual(zhXHighRes.steps.map((s) => s.option.value), [1534, 1533, 1532, 1535]);
+  assert.equal(zhXHighRes.selectedIdx, 3);
+  assert.equal(zhXHighRes.steps[3].display, 'XHigh');
 
   // Mixed language: English options + Chinese badgeEffort
   const enOptions = [
     { label: 'Gemini Neon (Low)', value: 1534 },
     { label: 'Gemini Neon (Medium)', value: 1533 },
     { label: 'Gemini Neon (High)', value: 1532 },
+    { label: 'Gemini Neon (XHigh)', value: 1535 },
   ];
   const mixedRes = effortCore.resolveClaudeEffortSteps(enOptions, 'Gemini Neon (Medium)', '中');
   assert.equal(mixedRes.hasRealVariants, true);
   assert.equal(mixedRes.selectedIdx, 1);
+
+  const mixedXHighRes = effortCore.resolveClaudeEffortSteps(enOptions, 'Gemini Neon (XHigh)', '极高');
+  assert.equal(mixedXHighRes.hasRealVariants, true);
+  assert.equal(mixedXHighRes.selectedIdx, 3);
+  assert.equal(mixedXHighRes.steps[3].id, 'xhigh');
 
   // Locked / single-variant Chinese options do not claim hasRealVariants
   const singleZh = effortCore.resolveClaudeEffortSteps(

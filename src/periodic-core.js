@@ -302,12 +302,14 @@
         effortDisplay,
       };
     }
-    const zh = body.match(/^(.+?)\s*(?:\(\s*([低中高])\s*\)|（\s*([低中高])\s*）|\s+([低中高]))\s*$/);
+    const zh = body.match(
+      /^(.+?)\s*(?:\(\s*(极高|極高|[低中高])\s*\)|（\s*(极高|極高|[低中高])\s*）|\s+(极高|極高|[低中高]))\s*$/
+    );
     if (zh) {
       const baseText = zh[1].trim();
       const zhTok = zh[2] || zh[3] || zh[4] || '';
       const isBareSuffix = Boolean(zh[4]);
-      const zhMap = { 低: 'low', 中: 'medium', 高: 'high' };
+      const zhMap = { 低: 'low', 中: 'medium', 高: 'high', 极高: 'xhigh', 極高: 'xhigh' };
       const effortId = zhMap[zhTok] || '';
       if (effortId && baseText && (!isBareSuffix || !FALLBACK_DANGLING_SEP_RE.test(baseText))) {
         return {

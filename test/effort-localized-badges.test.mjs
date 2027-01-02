@@ -350,9 +350,10 @@ function createEffortHarness({
       selectedModel = opt;
       setModelCalls.push(opt);
       if (badgeSpan && domMode === 'separate' && opt?.label) {
-        const isZhDom = /[低中高]/.test(String(domBadge || ''));
+        const isZhDom = /[低中高极極]/.test(String(domBadge || ''));
         const lbl = String(opt.label);
-        if (/\bhigh\b|高$/i.test(lbl)) badgeSpan.textContent = isZhDom ? ' 高' : ' High';
+        if (/\bxhigh\b|(?:极高|極高)$/i.test(lbl)) badgeSpan.textContent = isZhDom ? ' 极高' : ' XHigh';
+        else if (/\bhigh\b|高$/i.test(lbl)) badgeSpan.textContent = isZhDom ? ' 高' : ' High';
         else if (/\bmedium\b|中$/i.test(lbl)) badgeSpan.textContent = isZhDom ? ' 中' : ' Medium';
         else if (/\blow\b|低$/i.test(lbl)) badgeSpan.textContent = isZhDom ? ' 低' : ' Low';
       }
@@ -970,6 +971,49 @@ test('Issue #64 parity: preserves English Extra vs Extra High distinction and pa
     assert.equal(hParenZh.body.querySelector('.ag-cs-codex-value')?.textContent, 'Medium');
   } finally {
     hParenZh.cleanup();
+  }
+
+  // 4. Issue #65: Native Chinese 极高 (XHigh) keeps inline badge and docked pill active instead of merging back into model selector
+  const zhXHighOpts = [
+    { label: 'Gemini Neon 低', value: 1534, disabled: false, modelId: 'gemini-4-neon-low' },
+    { label: 'Gemini Neon 中', value: 1533, disabled: false, modelId: 'gemini-4-neon-medium' },
+    { label: 'Gemini Neon 高', value: 1532, disabled: false, modelId: 'gemini-4-neon-high' },
+    { label: 'Gemini Neon 极高', value: 1535, disabled: false, modelId: 'gemini-4-neon-xhigh' },
+  ];
+  const hZhXHigh = createEffortHarness({
+    domLabel: 'Gemini Neon',
+    domBadge: ' 极高',
+    modelOptions: zhXHighOpts,
+    selectedModelIndex: 3,
+  });
+  try {
+    vm.runInNewContext(
+      cdp.buildInjectExpression({
+        ...cdp.DEFAULT_CONFIG,
+        language: 'zh-CN',
+        composerRestyle: true,
+        effortSliderStyle: 'chatgpt',
+        effortDockPill: false,
+        periodicSelector: false,
+      }),
+      hZhXHigh.sandbox
+    );
+    assert.equal(hZhXHigh.badgeSpan.classList.contains('ag-cs-effort-badge'), true);
+    assert.equal(hZhXHigh.badgeSpan.getAttribute('data-ag-cs-effort'), 'xhigh');
+    assert.equal(hZhXHigh.modelBtn.getAttribute('data-ag-cs-has-effort'), '1');
+    hZhXHigh.clickSeq(hZhXHigh.badgeSpan);
+    assert.equal(hZhXHigh.nativeMenuOpens, 0);
+    assert.equal(hZhXHigh.body.querySelector('.ag-cs-codex-value')?.textContent, 'XHigh');
+
+    // Switching to dock pill mode mounts the xhigh pill and hides the native ' 极高' suffix
+    hZhXHigh.sandbox.window.__agClaudeStudio.refreshConfig({ effortDockPill: true });
+    const pill = hZhXHigh.footer.querySelector('.ag-cs-effort-switch');
+    assert.ok(pill, 'docked pill mounts for native Chinese 极高');
+    assert.equal(pill.getAttribute('data-ag-cs-effort-tier'), 'xhigh');
+    assert.equal(hZhXHigh.modelBtn.getAttribute('data-ag-cs-effort-docked'), '1');
+    assert.equal(hZhXHigh.badgeSpan.getAttribute('data-ag-cs-effort-dock-hidden'), '1');
+  } finally {
+    hZhXHigh.cleanup();
   }
 });
 
